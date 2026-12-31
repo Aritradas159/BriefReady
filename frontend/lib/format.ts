@@ -65,12 +65,58 @@ export function changeLabel(c: ChangeRecord): string {
   return `${c.kind === "resolved" ? "Resolved" : "Changed"} in Reply ${c.doc}`;
 }
 
+const NAMED_HTML_ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  ndash: "\u2013",
+  mdash: "\u2014",
+  lsquo: "\u2018",
+  rsquo: "\u2019",
+  ldquo: "\u201c",
+  rdquo: "\u201d",
+};
+
+const HTML_ENTITY_RE = /&(?:#[xX]([0-9a-fA-F]{1,6})|#([0-9]{1,7})|([a-zA-Z]{2,8}));/g;
+
+/**
+ * Single-pass, pure-string HTML entity decoder for display/export text.
+ * - Never double-decodes (e.g. `&amp;#x33;1` becomes `&#x33;1`, not `31`).
+ * - Never parses HTML or touches the DOM (XSS-safe when rendered in React text nodes).
+ * - Leaves invalid, surrogate, or control-character code points untouched.
+ */
+export function decodeDisplayText(text: string): string {
+  if (!text.includes("&")) return text;
+  return text.replace(HTML_ENTITY_RE, (match, hex?: string, dec?: string, named?: string) => {
+    if (hex !== undefined || dec !== undefined) {
+      const cp = hex !== undefined ? Number.parseInt(hex, 16) : Number.parseInt(dec!, 10);
+      if (
+        !Number.isFinite(cp) ||
+        cp < 0x20 ||
+        cp === 0x7f ||
+        (cp >= 0xd800 && cp <= 0xdfff) ||
+        cp > 0x10ffff
+      ) {
+        return match;
+      }
+      return String.fromCodePoint(cp);
+    }
+    if (named !== undefined) {
+      return NAMED_HTML_ENTITIES[named.toLowerCase()] ?? match;
+    }
+    return match;
+  });
+}
+
 export function changeBefore(c: Change): string {
-  return c.before_value ?? c.before_status;
+  return decodeDisplayText(c.before_value ?? c.before_status);
 }
 
 export function changeAfter(c: Change): string {
-  return c.after_value ?? c.after_status;
+  return decodeDisplayText(c.after_value ?? c.after_status);
 }
 
 export function briefMarkdown(result: ResultState, edits: Record<string, string>): string {
@@ -90,15 +136,23 @@ export function briefMarkdown(result: ResultState, edits: Record<string, string>
     lines.push("");
     for (const f of items) {
       const edit = edits[f.key];
+      const label = decodeDisplayText(f.label);
       if (f.status === "Confirmed") {
-        const value = edit ?? f.value ?? "";
-        lines.push(`- **${f.label}** (Confirmed): ${value}${edit ? " _(Edited by you)_" : ""}`);
+        const value = edit !== undefined ? edit : decodeDisplayText(f.value ?? "");
+        lines.push(`- **${label}** (Confirmed): ${value}${edit ? " _(Edited by you)_" : ""}`);
         if (f.source_quote) {
           const where = f.span ? ` (${docLabel(f.span.doc)})` : "";
           lines.push(`  - Source${where}: "${f.source_quote}"`);
         }
+        if (f.additional_quotes && f.additional_quotes.length > 0) {
+          f.additional_quotes.forEach((quote, idx) => {
+            const extraSpan = f.additional_spans?.[idx];
+            const where = extraSpan ? ` (${docLabel(extraSpan.doc)})` : "";
+            lines.push(`  - Additional source${where}: "${quote}"`);
+          });
+        }
       } else {
-        lines.push(`- **${f.label}** (${f.status}): To be confirmed`);
+        lines.push(`- **${label}** (${f.status}): To be confirmed`);
         if (edit) lines.push(`  - Note _(Edited by you)_: ${edit}`);
       }
       const change = changes.get(f.key);
@@ -111,7 +165,9 @@ export function briefMarkdown(result: ResultState, edits: Record<string, string>
   if (result.questions.length > 0) {
     lines.push("## Open Questions");
     lines.push("");
-    result.questions.forEach((q, i) => lines.push(`${i + 1}. [${q.priority}] ${q.text}`));
+    result.questions.forEach((q, i) =>
+      lines.push(`${i + 1}. [${q.priority}] ${decodeDisplayText(q.text)}`),
+    );
     lines.push("");
   }
   return lines.join("\n").trimEnd() + "\n";
@@ -135,7 +191,7 @@ export function questionsText(questions: Question[], format: QuestionFormat): st
   const high = sorted.filter((q) => q.priority === "High");
   const medium = sorted.filter((q) => q.priority === "Medium");
   let n = 0;
-  const numbered = (qs: Question[]) => qs.map((q) => `${(n += 1)}. ${q.text}`);
+  const numbered = (qs: Question[]) => qs.map((q) => `${(n += 1)}. ${decodeDisplayText(q.text)}`);
 
   if (format === "whatsapp") {
     const out: string[] = ["Hi! A few questions so we can lock the scope:", ""];

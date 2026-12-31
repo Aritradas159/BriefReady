@@ -8,6 +8,7 @@ import {
   changeAfter,
   changeBefore,
   changeLabel,
+  decodeDisplayText,
   docLabel,
   latestChanges,
   STATUS_ORDER,
@@ -90,7 +91,9 @@ export default function FindingsTab({
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0">
-                          <div className="text-sm font-medium text-ink">{f.label}</div>
+                          <div className="text-sm font-medium text-ink">
+                            {decodeDisplayText(f.label)}
+                          </div>
                           <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <span className="rounded border border-line bg-inset px-1.5 py-0.5 text-[11px] font-medium uppercase tracking-wide text-ink-2">
                               {f.category}
@@ -120,12 +123,32 @@ export default function FindingsTab({
                         <StatusBadge status={f.status} />
                       </div>
 
-                      {f.value && <p className="mt-2 text-sm text-ink-2">{f.value}</p>}
+                      {f.value && (
+                        <p className="mt-2 text-sm text-ink-2">{decodeDisplayText(f.value)}</p>
+                      )}
 
                       {f.source_quote ? (
-                        <blockquote className="mt-2 rounded-md border border-line bg-inset px-2.5 py-1.5 font-mono text-xs leading-5 text-ink">
-                          “{f.source_quote}”
-                        </blockquote>
+                        <div className="mt-2 space-y-1.5">
+                          <blockquote className="rounded-md border border-line bg-inset px-2.5 py-1.5 font-mono text-xs leading-5 text-ink">
+                            “{f.source_quote}”
+                          </blockquote>
+                          {f.additional_quotes?.map((quote, idx) => {
+                            const extraSpan = f.additional_spans?.[idx];
+                            return (
+                              <blockquote
+                                key={idx}
+                                className="rounded-md border border-line bg-inset px-2.5 py-1.5 font-mono text-xs leading-5 text-ink"
+                              >
+                                {extraSpan && (
+                                  <span className="mr-1.5 font-sans text-[10px] font-medium text-ink-3">
+                                    [{docLabel(extraSpan.doc)}]
+                                  </span>
+                                )}
+                                “{quote}”
+                              </blockquote>
+                            );
+                          })}
+                        </div>
                       ) : (
                         <p className="mt-2 text-xs text-ink-3">No source quote in the client text.</p>
                       )}

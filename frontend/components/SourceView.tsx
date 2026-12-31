@@ -23,9 +23,19 @@ export default function SourceView({
   return (
     <div className="space-y-3">
       {documents.map((doc, index) => {
-        const marks: Mark[] = findings
-          .filter((f) => f.span && f.span.doc === index)
-          .map((f) => ({ key: f.key, start: f.span!.start, end: f.span!.end }));
+        const marks: Mark[] = [];
+        for (const f of findings) {
+          if (f.span && f.span.doc === index) {
+            marks.push({ key: f.key, start: f.span.start, end: f.span.end });
+          }
+          if (f.additional_spans) {
+            for (const extra of f.additional_spans) {
+              if (extra.doc === index) {
+                marks.push({ key: f.key, start: extra.start, end: extra.end });
+              }
+            }
+          }
+        }
         const segments = buildSegments(doc, marks);
         return (
           <div key={index} className="rounded-lg border border-line bg-surface">

@@ -41,6 +41,8 @@ export interface Span {
 export interface Finding extends Claim {
   span: Span | null;
   vague_terms: string[];
+  additional_quotes?: string[];
+  additional_spans?: Span[];
 }
 
 export interface AuditEntry {
@@ -60,6 +62,8 @@ export interface Audit {
 
 export interface PriorClaim extends Claim {
   doc: number | null;
+  additional_quotes?: string[];
+  additional_docs?: number[];
 }
 
 export interface Change {

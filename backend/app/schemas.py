@@ -62,6 +62,8 @@ class Finding(StrictModel):
     source_quote: str | None
     span: Span | None
     vague_terms: list[str]
+    additional_quotes: list[str] = Field(default_factory=list)
+    additional_spans: list[Span] = Field(default_factory=list)
 
 
 class AuditEntry(StrictModel):
@@ -87,6 +89,17 @@ class PriorClaim(StrictModel):
     status: ClaimStatus
     source_quote: str | None = Field(..., max_length=600)
     doc: int | None
+    additional_quotes: list[str] = Field(default_factory=list, max_length=20)
+    additional_docs: list[int] = Field(default_factory=list, max_length=20)
+
+    @model_validator(mode="after")
+    def _validate_additional_evidence(self) -> "PriorClaim":
+        if len(self.additional_quotes) != len(self.additional_docs):
+            raise ValueError("additional_quotes and additional_docs must have the same length.")
+        for q in self.additional_quotes:
+            if len(q) > 600:
+                raise ValueError("Each additional_quote must be at most 600 characters.")
+        return self
 
 
 class Change(StrictModel):

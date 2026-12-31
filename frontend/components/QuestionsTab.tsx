@@ -2,7 +2,7 @@
 
 import { Check, Copy, Mail, MessageCircle } from "lucide-react";
 import { cn } from "@/lib/cn";
-import { questionsText, sortQuestions, type QuestionFormat } from "@/lib/format";
+import { decodeDisplayText, questionsText, sortQuestions, type QuestionFormat } from "@/lib/format";
 import type { Finding, Question } from "@/lib/types";
 
 export default function QuestionsTab({
@@ -38,8 +38,10 @@ export default function QuestionsTab({
           <li key={`${q.key}-${i}`} className="flex gap-3 rounded-lg border border-line bg-surface p-3">
             <span className="mt-0.5 text-xs tabular-nums text-ink-3">{i + 1}.</span>
             <div className="min-w-0 flex-1">
-              <p className="text-sm text-ink">{q.text}</p>
-              <p className="mt-1 text-xs text-ink-3">{labelByKey.get(q.key) ?? q.key}</p>
+              <p className="text-sm text-ink">{decodeDisplayText(q.text)}</p>
+              <p className="mt-1 text-xs text-ink-3">
+                {decodeDisplayText(labelByKey.get(q.key) ?? q.key)}
+              </p>
             </div>
             <span
               className={cn(

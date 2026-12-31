@@ -5,6 +5,7 @@ import {
   changeBefore,
   changeLabel,
   countStatuses,
+  decodeDisplayText,
   docLabel,
   latestChanges,
   projectTypeLabel,
@@ -47,17 +48,25 @@ export default function PrintBrief({
                 return (
                   <li key={f.key} className="break-inside-avoid">
                     <div>
-                      <strong>{f.label}</strong> [{f.status}]
+                      <strong>{decodeDisplayText(f.label)}</strong> [{f.status}]
                       {edit !== undefined && <em> (Edited by you)</em>}
                     </div>
                     {f.status === "Confirmed" ? (
                       <>
-                        <div>{edit ?? f.value}</div>
+                        <div>{edit ?? decodeDisplayText(f.value ?? "")}</div>
                         {f.source_quote && (
                           <div className="font-mono text-[9pt] text-zinc-600">
                             Source{f.span ? ` (${docLabel(f.span.doc)})` : ""}: “{f.source_quote}”
                           </div>
                         )}
+                        {f.additional_quotes?.map((quote, idx) => {
+                          const extraSpan = f.additional_spans?.[idx];
+                          return (
+                            <div key={idx} className="font-mono text-[9pt] text-zinc-600">
+                              Source{extraSpan ? ` (${docLabel(extraSpan.doc)})` : ""}: “{quote}”
+                            </div>
+                          );
+                        })}
                       </>
                     ) : (
                       <>
@@ -86,7 +95,7 @@ export default function PrintBrief({
           <ol className="mt-2 list-decimal space-y-1 pl-5">
             {questions.map((q, i) => (
               <li key={`${q.key}-${i}`}>
-                [{q.priority}] {q.text}
+                [{q.priority}] {decodeDisplayText(q.text)}
               </li>
             ))}
           </ol>

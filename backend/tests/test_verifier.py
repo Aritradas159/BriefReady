@@ -1077,3 +1077,410 @@ def test_markdown_normalization_rejects_paraphrases_identifiers_and_wrong_doc() 
     assert audit.unverified_downgrades == 1
     assert by_key["primary_deliverable"].value == "Website"
     assert changes == []
+
+
+# ---------------------------------------------------------------------------
+# 11. Core features multi-excerpt & contiguous source-evidence coverage
+# ---------------------------------------------------------------------------
+
+
+def test_core_features_merges_multiple_verified_excerpts_and_rejects_unverified() -> None:
+    text = (
+        "We need a salon website where clients can book appointments online. "
+        "Our opening is next quarter. "
+        "We want customers to see our services and contact us easily."
+    )
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="Book appointments online",
+                status="Confirmed",
+                source_quote="book appointments online",
+            ),
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="View services, Contact form",
+                status="Confirmed",
+                source_quote="We want customers to see our services and contact us easily.",
+            ),
+            # Paraphrased / fabricated 3rd excerpt must NOT be merged.
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="Loyalty points system",
+                status="Confirmed",
+                source_quote="customers earn loyalty points on every visit",
+            ),
+        ],
+        questions=[],
+    )
+
+    findings, _questions, audit = verify_analyze(text, "website", llm_output)
+    core_findings = [f for f in findings if f.key == "core_features"]
+    assert len(core_findings) == 1
+    cf = core_findings[0]
+
+    assert cf.status == "Confirmed"
+    assert cf.value == "Book appointments online; View services, Contact form"
+    assert cf.source_quote == "book appointments online"
+    assert cf.span is not None
+    assert _utf16_slice(text, cf.span.start, cf.span.end) == cf.source_quote
+
+    assert cf.additional_quotes == [
+        "We want customers to see our services and contact us easily."
+    ]
+    assert len(cf.additional_spans) == 1
+    extra_span = cf.additional_spans[0]
+    assert _utf16_slice(text, extra_span.start, extra_span.end) == cf.additional_quotes[0]
+
+    # Unverified 3rd excerpt was caught and never merged.
+    assert audit.total_claims == 3
+    assert audit.quotes_matched == 2
+    assert audit.quotes_unmatched == 1
+    assert audit.unverified_downgrades == 1
+
+
+def test_core_features_contiguous_quote_covers_all_three_features_and_prompt_requires_coverage() -> None:
+    text = (
+        "Clients should be able to book appointments online. "
+        "We want customers to see our services and contact us easily."
+    )
+    contiguous_quote = (
+        "book appointments online. "
+        "We want customers to see our services and contact us easily."
+    )
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="Book appointments online, View services, Contact form",
+                status="Confirmed",
+                source_quote=contiguous_quote,
+            )
+        ],
+        questions=[],
+    )
+    findings, _questions, audit = verify_analyze(text, "website", llm_output)
+    cf = next(f for f in findings if f.key == "core_features")
+    assert cf.status == "Confirmed"
+    assert cf.source_quote == contiguous_quote
+    assert cf.additional_quotes == []
+    assert cf.span is not None
+    assert _utf16_slice(text, cf.span.start, cf.span.end) == contiguous_quote
+    assert audit.quotes_matched == 1
+
+    # Prompt explicitly instructs full evidence coverage for all facts in value.
+    messages = groq_client.build_analyze_messages(text, "website")
+    assert "must cover every concrete fact or feature listed in `value`" in messages[0]["content"].lower()
+
+
+def test_multi_doc_re_review_preserves_excerpts_and_document_attribution() -> None:
+    doc0 = (
+        "Hi 👋 Clients can book appointments online. "
+        "We want customers to see our services and contact us easily."
+    )
+    doc1 = "Also add WhatsApp booking reminders 24 hours before appointments."
+    doc2 = "Our approved budget is ₹50,000 total."
+
+    # Simulate previous claims spanning doc 0 (two excerpts) + doc 1 (one excerpt),
+    # plus a tampered claim attributing a doc 0 quote to doc 1 (must be rejected!).
+    previous = [
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value="Book appointments online; View services, Contact form",
+            status="Confirmed",
+            source_quote="book appointments online",
+            doc=0,
+        ),
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value="Book appointments online; View services, Contact form",
+            status="Confirmed",
+            source_quote="We want customers to see our services and contact us easily.",
+            doc=0,
+        ),
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value="WhatsApp booking reminders",
+            status="Confirmed",
+            source_quote="WhatsApp booking reminders 24 hours before appointments",
+            doc=1,
+        ),
+        PriorClaim(
+            key="design_constraints",
+            category="constraint",
+            label="Design & technical constraints",
+            value="Wrong doc attribution",
+            status="Confirmed",
+            source_quote="book appointments online",
+            doc=1,  # does NOT exist in doc1
+        ),
+    ]
+
+    # Newest reply (doc2) only resolves budget; core_features must preserve all 3 verified excerpts.
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="budget",
+                category="constraint",
+                label="Budget",
+                value="₹50,000 total",
+                status="Confirmed",
+                source_quote="approved budget is ₹50,000 total",
+            )
+        ],
+        questions=[],
+    )
+
+    findings, _questions, audit, changes = verify_re_review(
+        [doc0, doc1, doc2], "website", previous, llm_output
+    )
+    by_key = {f.key: f for f in findings}
+
+    # Budget resolved on doc 2.
+    assert by_key["budget"].status == "Confirmed"
+    assert by_key["budget"].span is not None
+    assert by_key["budget"].span.doc == 2
+    assert _utf16_slice(doc2, by_key["budget"].span.start, by_key["budget"].span.end) == by_key["budget"].source_quote
+    assert any(c.key == "budget" and c.kind == "resolved" for c in changes)
+
+    # Misattributed doc=1 prior claim for design_constraints was rejected -> Missing.
+    assert by_key["design_constraints"].status == "Missing"
+    assert by_key["design_constraints"].span is None
+
+    # Core features preserved primary + 2 additional excerpts with exact per-doc UTF-16 spans.
+    cf = by_key["core_features"]
+    assert cf.status == "Confirmed"
+    assert cf.span is not None
+    assert cf.span.doc == 0
+    assert _utf16_slice(doc0, cf.span.start, cf.span.end) == "book appointments online"
+
+    assert len(cf.additional_quotes) == 2
+    assert len(cf.additional_spans) == 2
+    docs_list = [doc0, doc1, doc2]
+    for quote, span in zip(cf.additional_quotes, cf.additional_spans):
+        assert _utf16_slice(docs_list[span.doc], span.start, span.end) == quote
+    assert [s.doc for s in cf.additional_spans] == [0, 1]
+    assert audit.quotes_matched == 1
+    assert audit.quotes_unmatched == 0
+
+
+def test_more_than_30_prior_excerpts_preserved_without_truncation() -> None:
+    # 6 keys x 6 verified excerpts each = 36 prior excerpts (> 30 PriorClaim cap),
+    # spread across doc0 and doc1, packed cleanly into 6 PriorClaim objects.
+    doc0_parts = [f"FeatureSet{k} alpha{i}" for k in range(6) for i in range(3)]
+    doc1_parts = [f"FeatureSet{k} beta{i}" for k in range(6) for i in range(3)]
+    doc0 = ". ".join(doc0_parts) + "."
+    doc1 = ". ".join(doc1_parts) + "."
+    doc2 = "Target launch date is 15 April 2027."
+
+    previous = [
+        PriorClaim(
+            key=f"feature_group_{k}",
+            category="feature",
+            label=f"Feature group {k}",
+            value=f"Group {k} requirements",
+            status="Confirmed",
+            source_quote=f"FeatureSet{k} alpha0",
+            doc=0,
+            additional_quotes=[
+                f"FeatureSet{k} alpha1",
+                f"FeatureSet{k} alpha2",
+                f"FeatureSet{k} beta0",
+                f"FeatureSet{k} beta1",
+                f"FeatureSet{k} beta2",
+            ],
+            additional_docs=[0, 0, 1, 1, 1],
+        )
+        for k in range(6)
+    ]
+
+    # Must validate cleanly against ReReviewRequest (6 <= 30).
+    req = ReReviewRequest(documents=[doc0, doc1, doc2], project_type="website", previous=previous)
+    assert len(req.previous) == 6
+
+    # Mismatched additional_quotes / additional_docs length must be rejected.
+    with pytest.raises(ValidationError):
+        PriorClaim(
+            key="bad",
+            category="feature",
+            label="Bad",
+            value="x",
+            status="Confirmed",
+            source_quote="FeatureSet0 alpha0",
+            doc=0,
+            additional_quotes=["FeatureSet0 alpha1"],
+            additional_docs=[],
+        )
+
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="launch_date",
+                category="date",
+                label="Target launch date",
+                value="15 April 2027",
+                status="Confirmed",
+                source_quote="15 April 2027",
+            )
+        ],
+        questions=[],
+    )
+    findings, _qs, _audit, _changes = verify_re_review(
+        [doc0, doc1, doc2], "website", previous, llm_output
+    )
+    by_key = {f.key: f for f in findings}
+    docs = [doc0, doc1, doc2]
+
+    total_preserved_excerpts = 0
+    for k in range(6):
+        f = by_key[f"feature_group_{k}"]
+        assert f.status == "Confirmed"
+        assert f.span is not None and f.span.doc == 0
+        assert _utf16_slice(doc0, f.span.start, f.span.end) == f"FeatureSet{k} alpha0"
+        assert len(f.additional_quotes) == 5
+        assert len(f.additional_spans) == 5
+        for q, sp in zip(f.additional_quotes, f.additional_spans):
+            assert _utf16_slice(docs[sp.doc], sp.start, sp.end) == q
+        assert [sp.doc for sp in f.additional_spans] == [0, 0, 1, 1, 1]
+        total_preserved_excerpts += 1 + len(f.additional_quotes)
+
+    assert total_preserved_excerpts == 36
+
+
+def test_re_review_explicit_replacement_vs_additive_feature_update() -> None:
+    doc0 = (
+        "Budget is ₹40,000. Clients can book appointments online. "
+        "We want customers to see our services."
+    )
+    doc1 = (
+        "Revised budget is ₹55,000 total. "
+        "Also add WhatsApp booking reminders 24 hours before appointments."
+    )
+    previous = [
+        PriorClaim(
+            key="budget",
+            category="constraint",
+            label="Budget",
+            value="₹40,000",
+            status="Confirmed",
+            source_quote="Budget is ₹40,000",
+            doc=0,
+        ),
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value="Book appointments online; View services",
+            status="Confirmed",
+            source_quote="book appointments online",
+            doc=0,
+            additional_quotes=["We want customers to see our services."],
+            additional_docs=[0],
+        ),
+    ]
+
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="budget",
+                category="constraint",
+                label="Budget",
+                value="₹55,000 total",
+                status="Confirmed",
+                source_quote="Revised budget is ₹55,000 total",
+            ),
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="WhatsApp booking reminders",
+                status="Confirmed",
+                source_quote="Also add WhatsApp booking reminders 24 hours before appointments.",
+            ),
+        ],
+        questions=[],
+    )
+
+    findings, _qs, audit, changes = verify_re_review(
+        [doc0, doc1], "website", previous, llm_output
+    )
+    by_key = {f.key: f for f in findings}
+    changes_by_key = {c.key: c for c in changes}
+
+    # 1. Explicit replacement: revised budget replaces old budget cleanly.
+    budget = by_key["budget"]
+    assert budget.value == "₹55,000 total"
+    assert budget.span is not None and budget.span.doc == 1
+    assert budget.additional_quotes == []
+    assert changes_by_key["budget"].kind == "changed"
+    assert changes_by_key["budget"].before_value == "₹40,000"
+    assert changes_by_key["budget"].after_value == "₹55,000 total"
+
+    # 2. Additive update: newly requested feature preserves previous features & doc 0 evidence,
+    #    while adding doc 1 evidence accurately attributed to doc 1.
+    cf = by_key["core_features"]
+    assert "Book appointments online" in (cf.value or "")
+    assert "WhatsApp booking reminders" in (cf.value or "")
+    assert cf.span is not None and cf.span.doc == 0
+    assert _utf16_slice(doc0, cf.span.start, cf.span.end) == "book appointments online"
+    assert cf.additional_quotes == [
+        "We want customers to see our services.",
+        "Also add WhatsApp booking reminders 24 hours before appointments.",
+    ]
+    assert [sp.doc for sp in cf.additional_spans] == [0, 1]
+    assert _utf16_slice(doc0, cf.additional_spans[0].start, cf.additional_spans[0].end) == cf.additional_quotes[0]
+    assert _utf16_slice(doc1, cf.additional_spans[1].start, cf.additional_spans[1].end) == cf.additional_quotes[1]
+    assert changes_by_key["core_features"].kind == "changed"
+    assert audit.quotes_matched == 2
+
+    # 3. Explicit replacement on features ("Instead of...") replaces old features cleanly.
+    doc2 = "Instead of appointments and reminders, build only a static portfolio gallery."
+    prev2 = [
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value=cf.value,
+            status="Confirmed",
+            source_quote=cf.source_quote,
+            doc=cf.span.doc,
+            additional_quotes=cf.additional_quotes,
+            additional_docs=[sp.doc for sp in cf.additional_spans],
+        )
+    ]
+    replace_llm = LLMOutput(
+        claims=[
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="Static portfolio gallery only",
+                status="Confirmed",
+                source_quote="Instead of appointments and reminders, build only a static portfolio gallery.",
+            )
+        ],
+        questions=[],
+    )
+    findings2, _qs2, _audit2, changes2 = verify_re_review(
+        [doc0, doc1, doc2], "website", prev2, replace_llm
+    )
+    cf2 = next(f for f in findings2 if f.key == "core_features")
+    assert cf2.value == "Static portfolio gallery only"
+    assert cf2.span is not None and cf2.span.doc == 2
+    assert cf2.additional_quotes == []
+    assert any(c.key == "core_features" and c.kind == "changed" for c in changes2)

@@ -10,6 +10,7 @@ import {
   changeBefore,
   changeLabel,
   countStatuses,
+  decodeDisplayText,
   docLabel,
   latestChanges,
   projectTypeLabel,
@@ -83,7 +84,7 @@ export default function BriefTab({
                   <li key={f.key} className="p-3">
                     <div className="flex items-start justify-between gap-3">
                       <div className="flex min-w-0 items-center gap-2">
-                        <span className="text-sm font-medium">{f.label}</span>
+                        <span className="text-sm font-medium">{decodeDisplayText(f.label)}</span>
                         {edit !== undefined && (
                           <span className="rounded border border-line bg-inset px-1.5 py-0.5 text-[11px] font-medium text-ink-2">
                             Edited by you
@@ -95,7 +96,12 @@ export default function BriefTab({
                         {!isEditing && (
                           <button
                             type="button"
-                            onClick={() => startEdit(f.key, edit ?? (confirmed ? (f.value ?? "") : ""))}
+                            onClick={() =>
+                              startEdit(
+                                f.key,
+                                edit ?? (confirmed ? decodeDisplayText(f.value ?? "") : ""),
+                              )
+                            }
                             className="rounded-md p-1 text-ink-3 hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-ink"
                             aria-label={`Edit ${f.label}`}
                           >
@@ -149,12 +155,22 @@ export default function BriefTab({
                       </div>
                     ) : confirmed ? (
                       <div className="mt-1.5 space-y-1.5">
-                        <p className="text-sm text-ink-2">{edit ?? f.value}</p>
+                        <p className="text-sm text-ink-2">
+                          {edit ?? decodeDisplayText(f.value ?? "")}
+                        </p>
                         {f.source_quote && (
                           <p className="font-mono text-xs leading-5 text-ink-3">
                             Source{f.span ? ` (${docLabel(f.span.doc)})` : ""}: “{f.source_quote}”
                           </p>
                         )}
+                        {f.additional_quotes?.map((quote, idx) => {
+                          const extraSpan = f.additional_spans?.[idx];
+                          return (
+                            <p key={idx} className="font-mono text-xs leading-5 text-ink-3">
+                              Source{extraSpan ? ` (${docLabel(extraSpan.doc)})` : ""}: “{quote}”
+                            </p>
+                          );
+                        })}
                       </div>
                     ) : (
                       <div className="mt-1.5 space-y-1">

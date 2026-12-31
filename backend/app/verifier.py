@@ -453,6 +453,65 @@ def _reconcile_questions(
     return kept_questions
 
 
+def _merge_verified_findings(current: Finding, incoming: Finding) -> Finding:
+    """Merge two verified findings with the same key and status, preserving all exact excerpts and doc spans."""
+    incoming_pairs: list[tuple[str, Span]] = []
+    if incoming.source_quote is not None and incoming.span is not None:
+        incoming_pairs.append((incoming.source_quote, incoming.span))
+    for q, s in zip(incoming.additional_quotes, incoming.additional_spans):
+        incoming_pairs.append((q, s))
+
+    if not incoming_pairs:
+        return current
+
+    existing_span_keys: set[tuple[int, int, int]] = set()
+    existing_doc_quotes: set[tuple[int, str]] = set()
+    if current.span is not None:
+        existing_span_keys.add((current.span.doc, current.span.start, current.span.end))
+        if current.source_quote is not None:
+            existing_doc_quotes.add((current.span.doc, current.source_quote))
+    for q, s in zip(current.additional_quotes, current.additional_spans):
+        existing_span_keys.add((s.doc, s.start, s.end))
+        existing_doc_quotes.add((s.doc, q))
+
+    additional_quotes = list(current.additional_quotes)
+    additional_spans = list(current.additional_spans)
+    for quote, span in incoming_pairs:
+        span_key = (span.doc, span.start, span.end)
+        doc_quote = (span.doc, quote)
+        if span_key in existing_span_keys or doc_quote in existing_doc_quotes:
+            continue
+        existing_span_keys.add(span_key)
+        existing_doc_quotes.add(doc_quote)
+        additional_quotes.append(quote)
+        additional_spans.append(span)
+
+    merged_value = current.value
+    if incoming.value and incoming.value.strip():
+        if not merged_value or not merged_value.strip():
+            merged_value = incoming.value
+        elif _norm_value(incoming.value) not in _norm_value(merged_value):
+            merged_value = f"{merged_value}; {incoming.value}"
+
+    merged_vague = list(current.vague_terms)
+    for term in incoming.vague_terms:
+        if term not in merged_vague:
+            merged_vague.append(term)
+
+    return Finding(
+        key=current.key,
+        category=current.category,
+        label=current.label,
+        value=merged_value,
+        status=current.status,
+        source_quote=current.source_quote,
+        span=current.span,
+        vague_terms=merged_vague,
+        additional_quotes=additional_quotes,
+        additional_spans=additional_spans,
+    )
+
+
 def _dedupe_findings(
     results: list[_ClaimVerificationResult],
 ) -> tuple[dict[str, Finding], list[str], dict[str, bool]]:
@@ -473,6 +532,15 @@ def _dedupe_findings(
             if _STATUS_RANK[res.finding.status] > _STATUS_RANK[current.status]:
                 findings_by_key[key] = res.finding
                 vague_downgraded_by_key[key] = res.vague_downgrade
+            elif (
+                res.finding.status == current.status
+                and res.finding.status in ("Confirmed", "Unclear")
+                and res.quote_matched
+            ):
+                findings_by_key[key] = _merge_verified_findings(current, res.finding)
+                vague_downgraded_by_key[key] = (
+                    vague_downgraded_by_key[key] and res.vague_downgrade
+                )
 
     return findings_by_key, key_order, vague_downgraded_by_key
 
@@ -574,20 +642,92 @@ def verify_analyze(
     return findings, questions, audit
 
 
+_REPLACEMENT_CUE_RE = re.compile(
+    r"\b(?:instead|replace|replacing|replaced|switch|switching|switched|"
+    r"drop|dropped|remove|removing|removed|no longer|rather than|cancel|cancelled|canceled)\b",
+    re.IGNORECASE,
+)
+
+
+def _is_explicit_replacement(finding: Finding) -> bool:
+    quotes = [q for q in [finding.source_quote, *finding.additional_quotes] if q]
+    return any(_REPLACEMENT_CUE_RE.search(q) is not None for q in quotes)
+
+
+def _verify_prior_claim_against_docs(
+    claim: Claim, doc_index: int | None, prior_docs: list[str]
+) -> Finding:
+    if claim.status == "Missing" or not claim.source_quote:
+        return Finding(
+            key=claim.key,
+            category=claim.category,
+            label=claim.label,
+            value=None,
+            status="Missing",
+            source_quote=None,
+            span=None,
+            vague_terms=[],
+        )
+    if doc_index is not None:
+        if 0 <= doc_index < len(prior_docs):
+            return _verify_single_claim(
+                claim, prior_docs[doc_index], doc_index=doc_index
+            ).finding
+        return Finding(
+            key=claim.key,
+            category=claim.category,
+            label=claim.label,
+            value=None,
+            status="Missing",
+            source_quote=None,
+            span=None,
+            vague_terms=[],
+        )
+    for idx, doc_text in enumerate(prior_docs):
+        candidate = _verify_single_claim(claim, doc_text, doc_index=idx)
+        if candidate.quote_matched:
+            return candidate.finding
+    return Finding(
+        key=claim.key,
+        category=claim.category,
+        label=claim.label,
+        value=None,
+        status="Missing",
+        source_quote=None,
+        span=None,
+        vague_terms=[],
+    )
+
+
 def reverify_previous_claims(
     documents: list[str],
     project_type: ProjectType,
     previous: list[PriorClaim],
 ) -> list[Finding]:
-    """Treat `previous` claims as untrusted and re-verify each against prior documents."""
+    """Treat `previous` claims as untrusted and re-verify every primary and additional excerpt against prior documents."""
     prior_docs = documents[:-1]
     findings_by_key: dict[str, Finding] = {}
     key_order: list[str] = []
 
+    def _record_verified(verified: Finding) -> None:
+        if verified.key not in findings_by_key:
+            findings_by_key[verified.key] = verified
+            key_order.append(verified.key)
+            return
+        current = findings_by_key[verified.key]
+        if _STATUS_RANK[verified.status] > _STATUS_RANK[current.status]:
+            findings_by_key[verified.key] = verified
+        elif (
+            verified.status == current.status
+            and verified.status in ("Confirmed", "Unclear")
+            and verified.span is not None
+        ):
+            findings_by_key[verified.key] = _merge_verified_findings(current, verified)
+
     for prior in previous:
         if prior.key == GATE_TEST_KEY:
             continue
-        claim = Claim(
+        primary_claim = Claim(
             key=prior.key,
             category=prior.category,
             label=prior.label,
@@ -595,63 +735,18 @@ def reverify_previous_claims(
             status=prior.status,
             source_quote=prior.source_quote,
         )
+        _record_verified(_verify_prior_claim_against_docs(primary_claim, prior.doc, prior_docs))
 
-        verified_finding: Finding
-        if claim.status == "Missing" or not claim.source_quote:
-            verified_finding = Finding(
-                key=claim.key,
-                category=claim.category,
-                label=claim.label,
-                value=None,
-                status="Missing",
-                source_quote=None,
-                span=None,
-                vague_terms=[],
+        for extra_quote, extra_doc in zip(prior.additional_quotes, prior.additional_docs):
+            extra_claim = Claim(
+                key=prior.key,
+                category=prior.category,
+                label=prior.label,
+                value=prior.value,
+                status=prior.status,
+                source_quote=extra_quote,
             )
-        elif prior.doc is not None:
-            if 0 <= prior.doc < len(prior_docs):
-                verified_finding = _verify_single_claim(
-                    claim, prior_docs[prior.doc], doc_index=prior.doc
-                ).finding
-            else:
-                verified_finding = Finding(
-                    key=claim.key,
-                    category=claim.category,
-                    label=claim.label,
-                    value=None,
-                    status="Missing",
-                    source_quote=None,
-                    span=None,
-                    vague_terms=[],
-                )
-        else:
-            matched_result: _ClaimVerificationResult | None = None
-            for idx, doc_text in enumerate(prior_docs):
-                candidate = _verify_single_claim(claim, doc_text, doc_index=idx)
-                if candidate.quote_matched:
-                    matched_result = candidate
-                    break
-            if matched_result is not None:
-                verified_finding = matched_result.finding
-            else:
-                verified_finding = Finding(
-                    key=claim.key,
-                    category=claim.category,
-                    label=claim.label,
-                    value=None,
-                    status="Missing",
-                    source_quote=None,
-                    span=None,
-                    vague_terms=[],
-                )
-
-        if verified_finding.key not in findings_by_key:
-            findings_by_key[verified_finding.key] = verified_finding
-            key_order.append(verified_finding.key)
-        else:
-            current = findings_by_key[verified_finding.key]
-            if _STATUS_RANK[verified_finding.status] > _STATUS_RANK[current.status]:
-                findings_by_key[verified_finding.key] = verified_finding
+            _record_verified(_verify_prior_claim_against_docs(extra_claim, extra_doc, prior_docs))
 
     return _order_and_fill_checklist(findings_by_key, key_order, project_type)
 
@@ -711,14 +806,24 @@ def verify_re_review(
             )
         elif before_status == "Confirmed" and new_finding.status == "Confirmed":
             if _norm_value(before_value) != _norm_value(new_finding.value):
-                merged_by_key[key] = new_finding
+                # Additive semantics for feature claims unless the reply explicitly replaces/removes them;
+                # replacement semantics for scalar constraints/dates/deliverables/responsibilities.
+                if (
+                    baseline is not None
+                    and baseline.category == "feature"
+                    and not _is_explicit_replacement(new_finding)
+                ):
+                    updated = _merge_verified_findings(baseline, new_finding)
+                else:
+                    updated = new_finding
+                merged_by_key[key] = updated
                 changes.append(
                     Change(
                         key=key,
                         before_status="Confirmed",
                         before_value=before_value,
                         after_status="Confirmed",
-                        after_value=new_finding.value,
+                        after_value=updated.value,
                         kind="changed",
                     )
                 )
