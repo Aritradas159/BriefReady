@@ -1,0 +1,290 @@
+{
+  "9ec5f78fd86ccdb62fa220fe2e5bb16f3a9c995dc22e527d41d1211f4a5a797f": {
+    "claims": [
+      {
+        "key": "primary_deliverable",
+        "category": "deliverable",
+        "label": "Primary deliverable",
+        "value": "website",
+        "status": "Confirmed",
+        "source_quote": "website"
+      },
+      {
+        "key": "core_features",
+        "category": "feature",
+        "label": "Core features",
+        "value": null,
+        "status": "Missing",
+        "source_quote": null
+      },
+      {
+        "key": "design_constraints",
+        "category": "constraint",
+        "label": "Design & technical constraints",
+        "value": null,
+        "status": "Unclear",
+        "source_quote": "modern"
+      },
+      {
+        "key": "budget",
+        "category": "constraint",
+        "label": "Budget",
+        "value": null,
+        "status": "Missing",
+        "source_quote": null
+      },
+      {
+        "key": "launch_date",
+        "category": "date",
+        "label": "Target launch date",
+        "value": null,
+        "status": "Unclear",
+        "source_quote": "quickly"
+      },
+      {
+        "key": "content_owner",
+        "category": "responsibility",
+        "label": "Content & copy ownership",
+        "value": null,
+        "status": "Missing",
+        "source_quote": null
+      }
+    ],
+    "questions": [
+      {
+        "key": "core_features",
+        "text": "What specific interactive features, CMS, forms, or integrations should the website include?",
+        "priority": "High"
+      },
+      {
+        "key": "design_constraints",
+        "text": "Are there any brand guidelines, accessibility standards, performance targets, or specific technology stacks required?",
+        "priority": "Medium"
+      },
+      {
+        "key": "budget",
+        "text": "What is the budget or financial ceiling for this website project?",
+        "priority": "High"
+      },
+      {
+        "key": "launch_date",
+        "text": "What is the target launch date or deadline for the website?",
+        "priority": "Medium"
+      },
+      {
+        "key": "content_owner",
+        "text": "Who will provide and own the website's copy, images, logos, and approvals?",
+        "priority": "High"
+      }
+    ]
+  },
+  "9d5c123316c07b1edcc3d08111711a76690e09ef4b294c7658658ebd550f263f": {
+    "claims": [
+      {
+        "key": "primary_deliverable",
+        "category": "deliverable",
+        "label": "Primary deliverable",
+        "value": "booking website",
+        "status": "Confirmed",
+        "source_quote": "booking website"
+      },
+      {
+        "key": "core_features",
+        "category": "feature",
+        "label": "Core features",
+        "value": "online payments, WhatsApp updates",
+        "status": "Confirmed",
+        "source_quote": "online payments and WhatsApp updates"
+      },
+      {
+        "key": "design_constraints",
+        "category": "constraint",
+        "label": "Design & technical constraints",
+        "value": null,
+        "status": "Missing",
+        "source_quote": null
+      },
+      {
+        "key": "budget",
+        "category": "constraint",
+        "label": "Budget",
+        "value": null,
+        "status": "Missing",
+        "source_quote": null
+      },
+      {
+        "key": "launch_date",
+        "category": "date",
+        "label": "Target launch date",
+        "value": null,
+        "status": "Unclear",
+        "source_quote": "ASAP"
+      },
+      {
+        "key": "content_owner",
+        "category": "responsibility",
+        "label": "Content & copy ownership",
+        "value": null,
+        "status": "Missing",
+        "source_quote": null
+      }
+    ],
+    "questions": [
+      {
+        "key": "design_constraints",
+        "text": "What design or technical constraints (brand guidelines, accessibility, performance targets, tech stack) should we follow?",
+        "priority": "High"
+      },
+      {
+        "key": "budget",
+        "text": "What is the budget or budget ceiling for this project?",
+        "priority": "High"
+      },
+      {
+        "key": "launch_date",
+        "text": "What is the target launch date or deadline for the website?",
+        "priority": "Medium"
+      },
+      {
+        "key": "content_owner",
+        "text": "Who will provide the content and retain ownership of copy, images, and logos?",
+        "priority": "High"
+      }
+    ]
+  },
+  "10e5c1cc08fb10c8027a3423ec73a3d675372e7ae7ca33a2ab96ab7157f27db2": {
+    "claims": [
+      {
+        "key": "primary_deliverable",
+        "category": "deliverable",
+        "label": "Automation deliverable",
+        "value": "Automation of order transfer from Shopify to Google Sheet and Slack notification",
+        "status": "Confirmed",
+        "source_quote": "automation"
+      },
+      {
+        "key": "trigger_and_actions",
+        "category": "feature",
+        "label": "Triggers & actions",
+        "value": "New Shopify order triggers copy to Google Sheet and a Slack ping to the warehouse; refunds also update the sheet",
+        "status": "Confirmed",
+        "source_quote": "new order comes in on Shopify ... copies it into the Google Sheet by hand, then pings the warehouse on Slack"
+      },
+      {
+        "key": "error_handling",
+        "category": "feature",
+        "label": "Error handling & monitoring",
+        "value": null,
+        "status": "Missing",
+        "source_quote": null
+      },
+      {
+        "key": "systems_and_constraints",
+        "category": "constraint",
+        "label": "Systems, volume & constraints",
+        "value": "Source: Shopify; Target: Google Sheet, Slack; Volume ~200 orders/day, higher on Black Friday",
+        "status": "Confirmed",
+        "source_quote": "maybe 200-ish orders a day but black friday is way more"
+      },
+      {
+        "key": "budget",
+        "category": "constraint",
+        "label": "Budget",
+        "value": null,
+        "status": "Unclear",
+        "source_quote": "budget TBD"
+      },
+      {
+        "key": "launch_date",
+        "category": "date",
+        "label": "Target go-live date",
+        "value": null,
+        "status": "Unclear",
+        "source_quote": "need it before the holiday rush"
+      },
+      {
+        "key": "access_owner",
+        "category": "responsibility",
+        "label": "Access & maintenance owner",
+        "value": null,
+        "status": "Unclear",
+        "source_quote": "maybe Raj"
+      }
+    ],
+    "questions": [
+      {
+        "key": "error_handling",
+        "text": "What error handling, retry behavior, alerting, and logging mechanisms are required for the automation?",
+        "priority": "High"
+      },
+      {
+        "key": "budget",
+        "text": "Can you provide a confirmed monetary budget or ceiling for this automation project?",
+        "priority": "Medium"
+      },
+      {
+        "key": "launch_date",
+        "text": "What is the exact target go-live date or cutover deadline for the automation?",
+        "priority": "High"
+      },
+      {
+        "key": "access_owner",
+        "text": "Who will be the definitive owner of API access, credentials, testing, and ongoing support for the solution?",
+        "priority": "High"
+      }
+    ]
+  },
+  "1b248c8cf2360a0ee836c978a52de05204ca09b8273e540c2d55cb8d4ff333aa": {
+    "claims": [
+      {
+        "key": "primary_deliverable",
+        "category": "deliverable",
+        "label": "Primary deliverable",
+        "value": "website",
+        "status": "Confirmed",
+        "source_quote": "website"
+      },
+      {
+        "key": "core_features",
+        "category": "feature",
+        "label": "Core features",
+        "value": "contact form, online appointment request form, WordPress CMS",
+        "status": "Confirmed",
+        "source_quote": "contact form"
+      },
+      {
+        "key": "design_constraints",
+        "category": "constraint",
+        "label": "Design & technical constraints",
+        "value": "follow brand guide (navy #1F3A5F, Lato font), meet WCAG 2.1 AA, support latest two versions of Chrome, Safari, Firefox, Edge, host on SiteGround",
+        "status": "Confirmed",
+        "source_quote": "follow our existing brand guide"
+      },
+      {
+        "key": "budget",
+        "category": "constraint",
+        "label": "Budget",
+        "value": "USD 6,500",
+        "status": "Confirmed",
+        "source_quote": "USD 6,500"
+      },
+      {
+        "key": "launch_date",
+        "category": "date",
+        "label": "Target launch date",
+        "value": "15 March 2027",
+        "status": "Confirmed",
+        "source_quote": "15 March 2027"
+      },
+      {
+        "key": "content_owner",
+        "category": "responsibility",
+        "label": "Content & copy ownership",
+        "value": "Marketing manager Priya Shah supplies copy, photos, logo files",
+        "status": "Confirmed",
+        "source_quote": "Our marketing manager, Priya Shah, will supply all page copy, staff photos and logo files"
+      }
+    ],
+    "questions": []
+  }
+}

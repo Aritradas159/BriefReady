@@ -1,0 +1,190 @@
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, model_validator
+
+
+class StrictModel(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+Category = Literal["deliverable", "feature", "constraint", "date", "responsibility"]
+ClaimStatus = Literal["Confirmed", "Unclear", "Missing"]
+Priority = Literal["High", "Medium"]
+ProjectType = Literal["website", "web_app", "automation"]
+ChangeKind = Literal["resolved", "changed"]
+ErrorCode = Literal[
+    "invalid_llm_output",
+    "too_long",
+    "rate_limited",
+    "upstream_error",
+    "invalid_request",
+]
+
+
+class Claim(StrictModel):
+    key: str
+    category: Category
+    label: str
+    value: str | None
+    status: ClaimStatus
+    source_quote: str | None
+
+
+class Question(StrictModel):
+    key: str
+    text: str
+    priority: Priority
+
+
+class LLMOutput(StrictModel):
+    claims: list[Claim]
+    questions: list[Question]
+
+
+class Span(StrictModel):
+    doc: int = Field(..., ge=0)
+    start: int = Field(..., ge=0)
+    end: int = Field(..., ge=0)
+
+    @model_validator(mode="after")
+    def _validate_bounds(self) -> "Span":
+        if self.end < self.start:
+            raise ValueError("Span end must be greater than or equal to start.")
+        return self
+
+
+class Finding(StrictModel):
+    key: str
+    category: Category
+    label: str
+    value: str | None
+    status: ClaimStatus
+    source_quote: str | None
+    span: Span | None
+    vague_terms: list[str]
+
+
+class AuditEntry(StrictModel):
+    raw: Claim
+    final_status: ClaimStatus
+    reason: str | None
+
+
+class Audit(StrictModel):
+    total_claims: int
+    quotes_matched: int
+    quotes_unmatched: int
+    vague_downgrades: int
+    unverified_downgrades: int
+    entries: list[AuditEntry]
+
+
+class PriorClaim(StrictModel):
+    key: str = Field(..., max_length=64)
+    category: Category
+    label: str = Field(..., max_length=120)
+    value: str | None = Field(..., max_length=500)
+    status: ClaimStatus
+    source_quote: str | None = Field(..., max_length=600)
+    doc: int | None
+
+
+class Change(StrictModel):
+    key: str
+    before_status: ClaimStatus
+    before_value: str | None
+    after_status: ClaimStatus
+    after_value: str | None
+    kind: ChangeKind
+
+
+class AnalyzeRequest(StrictModel):
+    text: str
+    project_type: ProjectType
+    gate_test: bool = False
+
+
+class AnalyzeResponse(StrictModel):
+    findings: list[Finding]
+    questions: list[Question]
+    audit: Audit
+    cached: bool
+
+
+class ReReviewRequest(StrictModel):
+    documents: list[str] = Field(..., min_length=2, max_length=6)
+    project_type: ProjectType
+    previous: list[PriorClaim] = Field(..., max_length=30)
+
+
+class ReReviewResponse(StrictModel):
+    findings: list[Finding]
+    questions: list[Question]
+    audit: Audit
+    cached: bool
+    changes: list[Change]
+
+
+class ErrorResponse(StrictModel):
+    code: ErrorCode
+    message: str
+
+
+STRICT_LLM_OUTPUT_JSON_SCHEMA: dict = {
+    "type": "object",
+    "properties": {
+        "claims": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "key": {"type": "string"},
+                    "category": {
+                        "type": "string",
+                        "enum": [
+                            "deliverable",
+                            "feature",
+                            "constraint",
+                            "date",
+                            "responsibility",
+                        ],
+                    },
+                    "label": {"type": "string"},
+                    "value": {"type": ["string", "null"]},
+                    "status": {
+                        "type": "string",
+                        "enum": ["Confirmed", "Unclear", "Missing"],
+                    },
+                    "source_quote": {"type": ["string", "null"]},
+                },
+                "required": [
+                    "key",
+                    "category",
+                    "label",
+                    "value",
+                    "status",
+                    "source_quote",
+                ],
+                "additionalProperties": False,
+            },
+        },
+        "questions": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "key": {"type": "string"},
+                    "text": {"type": "string"},
+                    "priority": {
+                        "type": "string",
+                        "enum": ["High", "Medium"],
+                    },
+                },
+                "required": ["key", "text", "priority"],
+                "additionalProperties": False,
+            },
+        },
+    },
+    "required": ["claims", "questions"],
+    "additionalProperties": False,
+}

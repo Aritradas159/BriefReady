@@ -1,0 +1,686 @@
+from dataclasses import dataclass
+
+from app.checklists import get_checklist, get_checklist_map
+from app.schemas import (
+    Audit,
+    AuditEntry,
+    Change,
+    Claim,
+    ClaimStatus,
+    Finding,
+    LLMOutput,
+    PriorClaim,
+    ProjectType,
+    Question,
+    Span,
+)
+from app.vague_terms import VAGUE_TERM_REGEX, _CANONICAL_BY_LOWER, find_vague_terms, has_meaningful_content
+
+GATE_TEST_KEY = "__gate_test__"
+
+_SMART_QUOTE_MAP: dict[str, str] = {
+    "\u2018": "'",
+    "\u2019": "'",
+    "\u201a": "'",
+    "\u201b": "'",
+    "\u2032": "'",
+    "`": "'",
+    "\u201c": '"',
+    "\u201d": '"',
+    "\u201e": '"',
+    "\u201f": '"',
+    "\u2033": '"',
+    "\u00ab": '"',
+    "\u00bb": '"',
+}
+
+_STATUS_RANK: dict[ClaimStatus, int] = {
+    "Missing": 0,
+    "Unclear": 1,
+    "Confirmed": 2,
+}
+
+
+@dataclass
+class _ClaimVerificationResult:
+    finding: Finding
+    audit_entry: AuditEntry
+    quote_matched: bool = False
+    quote_unmatched: bool = False
+    vague_downgrade: bool = False
+    unverified_downgrade: bool = False
+
+
+def py_index_to_utf16(text: str, py_index: int) -> int:
+    """Convert a Python string codepoint index to a UTF-16 code unit offset."""
+    return len(text[:py_index].encode("utf-16-le")) // 2
+
+
+def _normalize_char(ch: str) -> str:
+    return _SMART_QUOTE_MAP.get(ch, ch).lower()
+
+
+def _normalize_collapsed(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Normalize quotes/case and collapse consecutive whitespace runs to a single space."""
+    chars: list[str] = []
+    spans: list[tuple[int, int]] = []
+    in_space = False
+    space_start = 0
+
+    for idx, ch in enumerate(text):
+        if ch.isspace():
+            if not in_space:
+                in_space = True
+                space_start = idx
+            continue
+        if in_space:
+            if chars:
+                chars.append(" ")
+                spans.append((space_start, idx))
+            in_space = False
+        norm = _normalize_char(ch)
+        for out_ch in norm:
+            chars.append(out_ch)
+            spans.append((idx, idx + 1))
+
+    return "".join(chars), spans
+
+
+def _normalize_no_whitespace(text: str) -> tuple[str, list[tuple[int, int]]]:
+    """Normalize quotes/case and strip all whitespace characters."""
+    chars: list[str] = []
+    spans: list[tuple[int, int]] = []
+
+    for idx, ch in enumerate(text):
+        if ch.isspace():
+            continue
+        norm = _normalize_char(ch)
+        for out_ch in norm:
+            chars.append(out_ch)
+            spans.append((idx, idx + 1))
+
+    return "".join(chars), spans
+
+
+def _is_word_boundary(document: str, py_start: int, py_end: int) -> bool:
+    if py_start > 0 and py_start < len(document):
+        if document[py_start].isalnum() and document[py_start - 1].isalnum():
+            return False
+    if py_end > 0 and py_end < len(document):
+        if document[py_end - 1].isalnum() and document[py_end].isalnum():
+            return False
+    return True
+
+
+def match_quote(quote: str, document: str) -> tuple[int, int] | None:
+    """
+    Match `quote` inside `document` ignoring case, whitespace, and smart quotes.
+    Returns (py_start, py_end) offsets into the original `document`, or None.
+    """
+    stripped = quote.strip()
+    if not stripped or not any(ch.isalnum() for ch in stripped):
+        return None
+
+    # Pass 1: match with whitespace runs collapsed to single spaces.
+    q_norm, _ = _normalize_collapsed(stripped)
+    d_norm, d_spans = _normalize_collapsed(document)
+    if q_norm:
+        idx = d_norm.find(q_norm)
+        while idx != -1:
+            py_start = d_spans[idx][0]
+            py_end = d_spans[idx + len(q_norm) - 1][1]
+            if _is_word_boundary(document, py_start, py_end):
+                return (py_start, py_end)
+            idx = d_norm.find(q_norm, idx + 1)
+
+    # Pass 2: fallback ignoring all whitespace differences (e.g., joined/split words or newlines).
+    q_nows, _ = _normalize_no_whitespace(stripped)
+    if len(q_nows) < 3:
+        return None
+    d_nows, d_nows_spans = _normalize_no_whitespace(document)
+    idx = d_nows.find(q_nows)
+    while idx != -1:
+        py_start = d_nows_spans[idx][0]
+        py_end = d_nows_spans[idx + len(q_nows) - 1][1]
+        if _is_word_boundary(document, py_start, py_end):
+            return (py_start, py_end)
+        idx = d_nows.find(q_nows, idx + 1)
+
+    return None
+
+
+def _verify_single_claim(
+    claim: Claim, doc_text: str, doc_index: int
+) -> _ClaimVerificationResult:
+    if claim.status == "Missing":
+        finding = Finding(
+            key=claim.key,
+            category=claim.category,
+            label=claim.label,
+            value=None,
+            status="Missing",
+            source_quote=None,
+            span=None,
+            vague_terms=[],
+        )
+        entry = AuditEntry(raw=claim, final_status="Missing", reason=None)
+        return _ClaimVerificationResult(finding=finding, audit_entry=entry)
+
+    matched = (
+        match_quote(claim.source_quote, doc_text)
+        if claim.source_quote is not None
+        else None
+    )
+    if matched is None:
+        finding = Finding(
+            key=claim.key,
+            category=claim.category,
+            label=claim.label,
+            value=None,
+            status="Missing",
+            source_quote=None,
+            span=None,
+            vague_terms=[],
+        )
+        entry = AuditEntry(
+            raw=claim,
+            final_status="Missing",
+            reason="Missing or unmatched source quote; downgraded to Missing.",
+        )
+        return _ClaimVerificationResult(
+            finding=finding,
+            audit_entry=entry,
+            quote_unmatched=True,
+            unverified_downgrade=True,
+        )
+
+    py_start, py_end = matched
+    exact_quote = doc_text[py_start:py_end]
+    span = Span(
+        doc=doc_index,
+        start=py_index_to_utf16(doc_text, py_start),
+        end=py_index_to_utf16(doc_text, py_end),
+    )
+    vague = find_vague_terms(exact_quote)
+    val = claim.value if (claim.value is not None and claim.value.strip()) else exact_quote
+
+    if claim.status == "Confirmed" and not has_meaningful_content(exact_quote):
+        finding = Finding(
+            key=claim.key,
+            category=claim.category,
+            label=claim.label,
+            value=val,
+            status="Unclear",
+            source_quote=exact_quote,
+            span=span,
+            vague_terms=vague,
+        )
+        entry = AuditEntry(
+            raw=claim,
+            final_status="Unclear",
+            reason=(
+                "Quote has no concrete content after removing vague and filler words; "
+                "downgraded to Unclear."
+            ),
+        )
+        return _ClaimVerificationResult(
+            finding=finding,
+            audit_entry=entry,
+            quote_matched=True,
+            vague_downgrade=True,
+        )
+
+    finding = Finding(
+        key=claim.key,
+        category=claim.category,
+        label=claim.label,
+        value=val,
+        status=claim.status,
+        source_quote=exact_quote,
+        span=span,
+        vague_terms=vague,
+    )
+    entry = AuditEntry(raw=claim, final_status=claim.status, reason=None)
+    return _ClaimVerificationResult(
+        finding=finding,
+        audit_entry=entry,
+        quote_matched=True,
+    )
+
+
+def _make_gate_test_claim(doc_text: str) -> Claim:
+    base_quote = "Verified synthetic gate-test assertion not present in client text."
+    candidate = base_quote
+    suffix = 1
+    while match_quote(candidate, doc_text) is not None:
+        candidate = f"{base_quote} #{suffix}"
+        suffix += 1
+    return Claim(
+        key=GATE_TEST_KEY,
+        category="constraint",
+        label="Gate test",
+        value="Synthetic ungrounded claim",
+        status="Confirmed",
+        source_quote=candidate,
+    )
+
+
+def _build_audit(results: list[_ClaimVerificationResult]) -> Audit:
+    return Audit(
+        total_claims=len(results),
+        quotes_matched=sum(1 for r in results if r.quote_matched),
+        quotes_unmatched=sum(1 for r in results if r.quote_unmatched),
+        vague_downgrades=sum(1 for r in results if r.vague_downgrade),
+        unverified_downgrades=sum(1 for r in results if r.unverified_downgrade),
+        entries=[r.audit_entry for r in results],
+    )
+
+
+def _order_and_fill_checklist(
+    findings_by_key: dict[str, Finding],
+    extra_key_order: list[str],
+    project_type: ProjectType,
+) -> list[Finding]:
+    checklist = get_checklist(project_type)
+    checklist_keys = {item.key for item in checklist}
+    ordered: list[Finding] = []
+
+    for item in checklist:
+        existing = findings_by_key.get(item.key)
+        if existing is not None:
+            ordered.append(existing)
+        else:
+            ordered.append(
+                Finding(
+                    key=item.key,
+                    category=item.category,
+                    label=item.label,
+                    value=None,
+                    status="Missing",
+                    source_quote=None,
+                    span=None,
+                    vague_terms=[],
+                )
+            )
+
+    seen_extras: set[str] = set()
+    for key in extra_key_order:
+        if key in checklist_keys or key in seen_extras or key == GATE_TEST_KEY:
+            continue
+        finding = findings_by_key[key]
+        # Drop non-checklist keys whose quote failed verification (or are Missing).
+        if finding.status == "Missing":
+            continue
+        seen_extras.add(key)
+        ordered.append(finding)
+
+    return ordered
+
+
+def _reconcile_questions(
+    findings: list[Finding],
+    llm_questions: list[Question],
+    project_type: ProjectType,
+) -> list[Question]:
+    checklist_map = get_checklist_map(project_type)
+    status_by_key = {f.key: f.status for f in findings}
+
+    kept_questions: list[Question] = []
+    covered_keys: set[str] = set()
+
+    for q in llm_questions:
+        if q.key == GATE_TEST_KEY:
+            continue
+        if q.key not in status_by_key:
+            continue
+        if status_by_key.get(q.key) == "Confirmed":
+            continue
+        if q.key in covered_keys:
+            continue
+        kept_questions.append(q)
+        covered_keys.add(q.key)
+
+    for finding in findings:
+        if finding.status not in ("Unclear", "Missing"):
+            continue
+        if finding.key in covered_keys:
+            continue
+        item = checklist_map.get(finding.key)
+        if item is not None:
+            kept_questions.append(
+                Question(
+                    key=finding.key,
+                    text=item.question_template,
+                    priority=item.priority,
+                )
+            )
+        else:
+            kept_questions.append(
+                Question(
+                    key=finding.key,
+                    text=f"Could you clarify the specific requirements for {finding.label}?",
+                    priority="High" if finding.status == "Missing" else "Medium",
+                )
+            )
+        covered_keys.add(finding.key)
+
+    return kept_questions
+
+
+def _dedupe_findings(
+    results: list[_ClaimVerificationResult],
+) -> tuple[dict[str, Finding], list[str], dict[str, bool]]:
+    findings_by_key: dict[str, Finding] = {}
+    key_order: list[str] = []
+    vague_downgraded_by_key: dict[str, bool] = {}
+
+    for res in results:
+        key = res.finding.key
+        if key == GATE_TEST_KEY:
+            continue
+        if key not in findings_by_key:
+            findings_by_key[key] = res.finding
+            key_order.append(key)
+            vague_downgraded_by_key[key] = res.vague_downgrade
+        else:
+            current = findings_by_key[key]
+            if _STATUS_RANK[res.finding.status] > _STATUS_RANK[current.status]:
+                findings_by_key[key] = res.finding
+                vague_downgraded_by_key[key] = res.vague_downgrade
+
+    return findings_by_key, key_order, vague_downgraded_by_key
+
+
+def _norm_value(val: str | None) -> str:
+    return " ".join((val or "").split()).casefold()
+
+
+_VAGUE_TERM_CATEGORY: dict[str, str] = {
+    "ASAP": "date",
+    "quickly": "date",
+    "soon": "date",
+    "modern": "constraint",
+    "simple": "constraint",
+    "fast": "constraint",
+    "quick": "constraint",
+    "clean": "constraint",
+    "tight": "constraint",
+    "user-friendly": "constraint",
+    "affordable": "constraint",
+    "scalable": "constraint",
+}
+
+
+def _scan_uncovered_vague_terms(
+    doc_text: str,
+    doc_index: int,
+    existing_findings: list[Finding],
+) -> list[Finding]:
+    """Deterministically scan `doc_text` for every vague term not already covered by an Unclear finding."""
+    unclear_on_doc = [
+        f
+        for f in existing_findings
+        if f.status == "Unclear" and f.span is not None and f.span.doc == doc_index
+    ]
+    covered_terms: set[str] = set()
+    for f in unclear_on_doc:
+        covered_terms.update(f.vague_terms)
+
+    added: list[Finding] = []
+    seen_terms: set[str] = set()
+    existing_keys = {f.key for f in existing_findings}
+
+    for match in VAGUE_TERM_REGEX.finditer(doc_text):
+        matched_text = match.group(0)
+        canonical = _CANONICAL_BY_LOWER[matched_text.lower()]
+        if canonical in covered_terms or canonical in seen_terms:
+            continue
+
+        utf16_start = py_index_to_utf16(doc_text, match.start())
+        utf16_end = py_index_to_utf16(doc_text, match.end())
+        overlaps_unclear = any(
+            f.span is not None and f.span.start < utf16_end and f.span.end > utf16_start
+            for f in unclear_on_doc
+        )
+        if overlaps_unclear:
+            continue
+
+        seen_terms.add(canonical)
+        key = f"vague_{canonical.lower().replace('-', '_')}"
+        if key in existing_keys:
+            continue
+        existing_keys.add(key)
+        category = _VAGUE_TERM_CATEGORY.get(canonical, "constraint")
+        added.append(
+            Finding(
+                key=key,
+                category=category,  # type: ignore[arg-type]
+                label=f'Vague term: "{canonical}"',
+                value=f'"{matched_text}" needs concrete acceptance criteria',
+                status="Unclear",
+                source_quote=matched_text,
+                span=Span(doc=doc_index, start=utf16_start, end=utf16_end),
+                vague_terms=[canonical],
+            )
+        )
+
+    return added
+
+
+def verify_analyze(
+    text: str,
+    project_type: ProjectType,
+    llm_output: LLMOutput,
+    gate_test: bool = False,
+) -> tuple[list[Finding], list[Question], Audit]:
+    """Verify raw LLM claims against `text`, fill checklist gaps, and reconcile questions."""
+    raw_claims = list(llm_output.claims)
+    if gate_test:
+        raw_claims.append(_make_gate_test_claim(text))
+
+    results = [_verify_single_claim(claim, text, doc_index=0) for claim in raw_claims]
+    audit = _build_audit(results)
+
+    findings_by_key, key_order, _ = _dedupe_findings(results)
+    findings = _order_and_fill_checklist(findings_by_key, key_order, project_type)
+    findings.extend(_scan_uncovered_vague_terms(text, doc_index=0, existing_findings=findings))
+    questions = _reconcile_questions(findings, llm_output.questions, project_type)
+    return findings, questions, audit
+
+
+def reverify_previous_claims(
+    documents: list[str],
+    project_type: ProjectType,
+    previous: list[PriorClaim],
+) -> list[Finding]:
+    """Treat `previous` claims as untrusted and re-verify each against prior documents."""
+    prior_docs = documents[:-1]
+    findings_by_key: dict[str, Finding] = {}
+    key_order: list[str] = []
+
+    for prior in previous:
+        if prior.key == GATE_TEST_KEY:
+            continue
+        claim = Claim(
+            key=prior.key,
+            category=prior.category,
+            label=prior.label,
+            value=prior.value,
+            status=prior.status,
+            source_quote=prior.source_quote,
+        )
+
+        verified_finding: Finding
+        if claim.status == "Missing" or not claim.source_quote:
+            verified_finding = Finding(
+                key=claim.key,
+                category=claim.category,
+                label=claim.label,
+                value=None,
+                status="Missing",
+                source_quote=None,
+                span=None,
+                vague_terms=[],
+            )
+        elif prior.doc is not None:
+            if 0 <= prior.doc < len(prior_docs):
+                verified_finding = _verify_single_claim(
+                    claim, prior_docs[prior.doc], doc_index=prior.doc
+                ).finding
+            else:
+                verified_finding = Finding(
+                    key=claim.key,
+                    category=claim.category,
+                    label=claim.label,
+                    value=None,
+                    status="Missing",
+                    source_quote=None,
+                    span=None,
+                    vague_terms=[],
+                )
+        else:
+            matched_result: _ClaimVerificationResult | None = None
+            for idx, doc_text in enumerate(prior_docs):
+                candidate = _verify_single_claim(claim, doc_text, doc_index=idx)
+                if candidate.quote_matched:
+                    matched_result = candidate
+                    break
+            if matched_result is not None:
+                verified_finding = matched_result.finding
+            else:
+                verified_finding = Finding(
+                    key=claim.key,
+                    category=claim.category,
+                    label=claim.label,
+                    value=None,
+                    status="Missing",
+                    source_quote=None,
+                    span=None,
+                    vague_terms=[],
+                )
+
+        if verified_finding.key not in findings_by_key:
+            findings_by_key[verified_finding.key] = verified_finding
+            key_order.append(verified_finding.key)
+        else:
+            current = findings_by_key[verified_finding.key]
+            if _STATUS_RANK[verified_finding.status] > _STATUS_RANK[current.status]:
+                findings_by_key[verified_finding.key] = verified_finding
+
+    return _order_and_fill_checklist(findings_by_key, key_order, project_type)
+
+
+def verify_re_review(
+    documents: list[str],
+    project_type: ProjectType,
+    previous: list[PriorClaim],
+    llm_output: LLMOutput,
+) -> tuple[list[Finding], list[Question], Audit, list[Change]]:
+    """
+    Re-verify previous claims against prior documents, verify new LLM claims strictly
+    against the newest reply, merge safely without unverified overwrites, and compute changes.
+    """
+    baseline_findings = reverify_previous_claims(documents, project_type, previous)
+    merged_by_key: dict[str, Finding] = {f.key: f for f in baseline_findings}
+    key_order: list[str] = [f.key for f in baseline_findings]
+
+    newest_index = len(documents) - 1
+    newest_reply = documents[newest_index]
+    new_results = [
+        _verify_single_claim(claim, newest_reply, doc_index=newest_index)
+        for claim in llm_output.claims
+    ]
+    audit = _build_audit(new_results)
+
+    new_by_key, new_key_order, new_vague_downgraded = _dedupe_findings(new_results)
+    changes: list[Change] = []
+
+    for key in new_key_order:
+        new_finding = new_by_key[key]
+        baseline = merged_by_key.get(key)
+
+        if key not in merged_by_key:
+            key_order.append(key)
+
+        # Rule: An unverified claim never overwrites a verified one.
+        if new_finding.status == "Missing":
+            if baseline is None:
+                merged_by_key[key] = new_finding
+            continue
+
+        before_status: ClaimStatus = baseline.status if baseline is not None else "Missing"
+        before_value: str | None = baseline.value if baseline is not None else None
+
+        if before_status in ("Missing", "Unclear") and new_finding.status == "Confirmed":
+            merged_by_key[key] = new_finding
+            changes.append(
+                Change(
+                    key=key,
+                    before_status=before_status,
+                    before_value=before_value,
+                    after_status="Confirmed",
+                    after_value=new_finding.value,
+                    kind="resolved",
+                )
+            )
+        elif before_status == "Confirmed" and new_finding.status == "Confirmed":
+            if _norm_value(before_value) != _norm_value(new_finding.value):
+                merged_by_key[key] = new_finding
+                changes.append(
+                    Change(
+                        key=key,
+                        before_status="Confirmed",
+                        before_value=before_value,
+                        after_status="Confirmed",
+                        after_value=new_finding.value,
+                        kind="changed",
+                    )
+                )
+        elif before_status == "Missing" and new_finding.status == "Unclear":
+            merged_by_key[key] = new_finding
+            changes.append(
+                Change(
+                    key=key,
+                    before_status="Missing",
+                    before_value=None,
+                    after_status="Unclear",
+                    after_value=new_finding.value,
+                    kind="changed",
+                )
+            )
+        elif before_status == "Unclear" and new_finding.status == "Unclear":
+            if _norm_value(before_value) != _norm_value(new_finding.value):
+                merged_by_key[key] = new_finding
+                changes.append(
+                    Change(
+                        key=key,
+                        before_status="Unclear",
+                        before_value=before_value,
+                        after_status="Unclear",
+                        after_value=new_finding.value,
+                        kind="changed",
+                    )
+                )
+        elif before_status == "Confirmed" and new_finding.status == "Unclear":
+            # Do not let a vague-only downgrade overwrite a concrete Confirmed baseline.
+            if not new_vague_downgraded.get(key, False):
+                merged_by_key[key] = new_finding
+                changes.append(
+                    Change(
+                        key=key,
+                        before_status="Confirmed",
+                        before_value=before_value,
+                        after_status="Unclear",
+                        after_value=new_finding.value,
+                        kind="changed",
+                    )
+                )
+
+    findings = _order_and_fill_checklist(merged_by_key, key_order, project_type)
+    findings.extend(
+        _scan_uncovered_vague_terms(
+            newest_reply, doc_index=newest_index, existing_findings=findings
+        )
+    )
+    questions = _reconcile_questions(findings, llm_output.questions, project_type)
+    return findings, questions, audit, changes
