@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+import re
 
 from app.checklists import get_checklist, get_checklist_map
 from app.schemas import (
@@ -60,7 +61,65 @@ def _normalize_char(ch: str) -> str:
     return _SMART_QUOTE_MAP.get(ch, ch).lower()
 
 
-def _normalize_collapsed(text: str) -> tuple[str, list[tuple[int, int]]]:
+_MD_EMPHASIS_PATTERNS: tuple[tuple[re.Pattern[str], int], ...] = (
+    # Paired **bold** (marker length 2)
+    (re.compile(r"(?<!\\)\*\*(?=\S)(.+?)(?<=\S)\*\*"), 2),
+    # Paired __bold__ not inside words (marker length 2)
+    (re.compile(r"(?<!\\)(?<!\w)__(?=\S)(.+?)(?<=\S)__(?!\w)"), 2),
+    # Paired *italic* (marker length 1, not **)
+    (re.compile(r"(?<!\\)(?<!\*)\*(?!\*)(?=\S)([^\n*]+?)(?<=\S)(?<!\*)\*(?!\*)"), 1),
+    # Paired _italic_ not inside words (marker length 1, preserves snake_case)
+    (re.compile(r"(?<!\\)(?<!\w)_(?!_)(?=\S)([^\n_]+?)(?<=\S)(?<!_)_(?!_)(?!\w)"), 1),
+)
+
+
+def _find_markdown_emphasis_delimiters(
+    text: str,
+) -> tuple[set[int], list[tuple[int, int, int, int]]]:
+    """
+    Find character indices belonging to paired Markdown emphasis delimiters
+    (**bold**, __bold__, *italic*, _italic_).
+    Returns (masked_indices, pairs) where each pair is
+    (open_start, open_end, close_start, close_end).
+    """
+    masked: set[int] = set()
+    pairs: list[tuple[int, int, int, int]] = []
+    for pattern, width in _MD_EMPHASIS_PATTERNS:
+        for m in pattern.finditer(text):
+            open_start, open_end = m.start(), m.start() + width
+            close_start, close_end = m.end() - width, m.end()
+            if any(i in masked for i in range(open_start, open_end)) or any(
+                i in masked for i in range(close_start, close_end)
+            ):
+                continue
+            for i in range(open_start, open_end):
+                masked.add(i)
+            for i in range(close_start, close_end):
+                masked.add(i)
+            pairs.append((open_start, open_end, close_start, close_end))
+    return masked, pairs
+
+
+def _expand_paired_markdown(
+    py_start: int, py_end: int, pairs: list[tuple[int, int, int, int]]
+) -> tuple[int, int]:
+    """Include paired opening/closing emphasis markers when the match spans across them."""
+    changed = True
+    while changed:
+        changed = False
+        for open_start, open_end, close_start, close_end in pairs:
+            if py_start == open_end and py_end >= close_start:
+                py_start = open_start
+                changed = True
+            if py_end == close_start and py_start <= open_end:
+                py_end = close_end
+                changed = True
+    return py_start, py_end
+
+
+def _normalize_collapsed(
+    text: str, skip_indices: set[int] | None = None
+) -> tuple[str, list[tuple[int, int]]]:
     """Normalize quotes/case and collapse consecutive whitespace runs to a single space."""
     chars: list[str] = []
     spans: list[tuple[int, int]] = []
@@ -68,6 +127,8 @@ def _normalize_collapsed(text: str) -> tuple[str, list[tuple[int, int]]]:
     space_start = 0
 
     for idx, ch in enumerate(text):
+        if skip_indices and idx in skip_indices:
+            continue
         if ch.isspace():
             if not in_space:
                 in_space = True
@@ -86,12 +147,16 @@ def _normalize_collapsed(text: str) -> tuple[str, list[tuple[int, int]]]:
     return "".join(chars), spans
 
 
-def _normalize_no_whitespace(text: str) -> tuple[str, list[tuple[int, int]]]:
+def _normalize_no_whitespace(
+    text: str, skip_indices: set[int] | None = None
+) -> tuple[str, list[tuple[int, int]]]:
     """Normalize quotes/case and strip all whitespace characters."""
     chars: list[str] = []
     spans: list[tuple[int, int]] = []
 
     for idx, ch in enumerate(text):
+        if skip_indices and idx in skip_indices:
+            continue
         if ch.isspace():
             continue
         norm = _normalize_char(ch)
@@ -112,41 +177,62 @@ def _is_word_boundary(document: str, py_start: int, py_end: int) -> bool:
     return True
 
 
-def match_quote(quote: str, document: str) -> tuple[int, int] | None:
-    """
-    Match `quote` inside `document` ignoring case, whitespace, and smart quotes.
-    Returns (py_start, py_end) offsets into the original `document`, or None.
-    """
-    stripped = quote.strip()
-    if not stripped or not any(ch.isalnum() for ch in stripped):
-        return None
-
+def _match_with_masks(
+    stripped_quote: str,
+    document: str,
+    q_skip: set[int] | None,
+    d_skip: set[int] | None,
+    d_pairs: list[tuple[int, int, int, int]],
+) -> tuple[int, int] | None:
     # Pass 1: match with whitespace runs collapsed to single spaces.
-    q_norm, _ = _normalize_collapsed(stripped)
-    d_norm, d_spans = _normalize_collapsed(document)
+    q_norm, _ = _normalize_collapsed(stripped_quote, q_skip)
+    d_norm, d_spans = _normalize_collapsed(document, d_skip)
     if q_norm:
         idx = d_norm.find(q_norm)
         while idx != -1:
             py_start = d_spans[idx][0]
             py_end = d_spans[idx + len(q_norm) - 1][1]
             if _is_word_boundary(document, py_start, py_end):
-                return (py_start, py_end)
+                return _expand_paired_markdown(py_start, py_end, d_pairs)
             idx = d_norm.find(q_norm, idx + 1)
 
     # Pass 2: fallback ignoring all whitespace differences (e.g., joined/split words or newlines).
-    q_nows, _ = _normalize_no_whitespace(stripped)
+    q_nows, _ = _normalize_no_whitespace(stripped_quote, q_skip)
     if len(q_nows) < 3:
         return None
-    d_nows, d_nows_spans = _normalize_no_whitespace(document)
+    d_nows, d_nows_spans = _normalize_no_whitespace(document, d_skip)
     idx = d_nows.find(q_nows)
     while idx != -1:
         py_start = d_nows_spans[idx][0]
         py_end = d_nows_spans[idx + len(q_nows) - 1][1]
         if _is_word_boundary(document, py_start, py_end):
-            return (py_start, py_end)
+            return _expand_paired_markdown(py_start, py_end, d_pairs)
         idx = d_nows.find(q_nows, idx + 1)
 
     return None
+
+
+def match_quote(quote: str, document: str) -> tuple[int, int] | None:
+    """
+    Match `quote` inside `document` ignoring case, whitespace, smart quotes,
+    and (as a fallback) paired Markdown emphasis delimiters (**bold**, __bold__,
+    *italic*, _italic_). Returns (py_start, py_end) offsets into the original
+    `document`, or None.
+    """
+    stripped = quote.strip()
+    if not stripped or not any(ch.isalnum() for ch in stripped):
+        return None
+
+    direct = _match_with_masks(stripped, document, None, None, [])
+    if direct is not None:
+        return direct
+
+    q_skip, _ = _find_markdown_emphasis_delimiters(stripped)
+    d_skip, d_pairs = _find_markdown_emphasis_delimiters(document)
+    if not q_skip and not d_skip:
+        return None
+
+    return _match_with_masks(stripped, document, q_skip, d_skip, d_pairs)
 
 
 def _verify_single_claim(

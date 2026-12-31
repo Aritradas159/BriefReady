@@ -856,3 +856,224 @@ def test_global_rate_limit_blocks_across_distinct_ips(
     assert r2.status_code == 200
     assert r3.status_code == 429
     assert r3.json()["code"] == "rate_limited"
+
+
+# ---------------------------------------------------------------------------
+# 10. Regression tests: Markdown-formatted and plain client replies
+# ---------------------------------------------------------------------------
+
+_EXACT_MARKDOWN_REPLY = (
+    "Thanks for the questions! Here are the details:\n\n"
+    "1. **Design and technical constraints:** We prefer a clean, premium design with a mobile-friendly layout. "
+    "No specific technology stack is required. The website should load quickly and be easy to navigate.\n\n"
+    "2. **Budget:** Our maximum budget is ₹50,000, including development and deployment.\n\n"
+    "3. **Launch date:** We would like the website launched by 31 January 2027.\n\n"
+    "4. **Content ownership:** We will provide the logo, brand colours, service descriptions and images. "
+    "Your team will handle arranging the content on the website.\n\n"
+    "5. **Meaning of modern:** By modern, we mean a minimalist design, elegant typography, premium visuals and simple navigation.\n\n"
+    "6. **Meaning of quickly:** We expect the first working version within two weeks, followed by revisions before the final launch."
+)
+
+_EXACT_PLAIN_REPLY = _EXACT_MARKDOWN_REPLY.replace("**", "")
+
+
+def test_re_review_markdown_reply_matches_when_llm_strips_emphasis_delimiters() -> None:
+    doc0 = "Build a modern website quickly"
+    previous = [
+        PriorClaim(
+            key="primary_deliverable",
+            category="deliverable",
+            label="Primary deliverable",
+            value="Website",
+            status="Confirmed",
+            source_quote="website",
+            doc=0,
+        ),
+        PriorClaim(
+            key="design_constraints",
+            category="constraint",
+            label="Design & technical constraints",
+            value="modern",
+            status="Unclear",
+            source_quote="modern",
+            doc=0,
+        ),
+        PriorClaim(
+            key="budget",
+            category="constraint",
+            label="Budget",
+            value=None,
+            status="Missing",
+            source_quote=None,
+            doc=None,
+        ),
+        PriorClaim(
+            key="launch_date",
+            category="date",
+            label="Target launch date",
+            value="quickly",
+            status="Unclear",
+            source_quote="quickly",
+            doc=0,
+        ),
+        PriorClaim(
+            key="content_owner",
+            category="responsibility",
+            label="Content & copy ownership",
+            value=None,
+            status="Missing",
+            source_quote=None,
+            doc=None,
+        ),
+    ]
+
+    # Simulate an LLM that strips ** bold markers when quoting numbered Markdown items.
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="design_constraints",
+                category="constraint",
+                label="Design & technical constraints",
+                value="Clean, premium mobile-friendly layout; no specific tech stack; easy to navigate",
+                status="Confirmed",
+                source_quote=(
+                    "1. Design and technical constraints: We prefer a clean, premium design with a "
+                    "mobile-friendly layout. No specific technology stack is required. "
+                    "The website should load quickly and be easy to navigate."
+                ),
+            ),
+            Claim(
+                key="budget",
+                category="constraint",
+                label="Budget",
+                value="₹50,000 maximum including development and deployment",
+                status="Confirmed",
+                source_quote="2. Budget: Our maximum budget is ₹50,000, including development and deployment.",
+            ),
+            Claim(
+                key="launch_date",
+                category="date",
+                label="Target launch date",
+                value="31 January 2027",
+                status="Confirmed",
+                source_quote="Launch date: We would like the website launched by 31 January 2027.",
+            ),
+            Claim(
+                key="content_owner",
+                category="responsibility",
+                label="Content & copy ownership",
+                value="Client provides logo, brand colours, service descriptions and images; team arranges content",
+                status="Confirmed",
+                source_quote=(
+                    "Content ownership: We will provide the logo, brand colours, service descriptions and images. "
+                    "Your team will handle arranging the content on the website."
+                ),
+            ),
+            Claim(
+                key="modern_design_criteria",
+                category="constraint",
+                label="Meaning of modern",
+                value="Minimalist design, elegant typography, premium visuals and simple navigation",
+                status="Confirmed",
+                source_quote=(
+                    "5. Meaning of modern: By modern, we mean a minimalist design, elegant typography, "
+                    "premium visuals and simple navigation."
+                ),
+            ),
+            Claim(
+                key="delivery_timeline",
+                category="date",
+                label="First working version timeline",
+                value="First working version within two weeks, followed by revisions before final launch",
+                status="Confirmed",
+                source_quote=(
+                    "6. Meaning of quickly: We expect the first working version within two weeks, "
+                    "followed by revisions before the final launch."
+                ),
+            ),
+        ],
+        questions=[],
+    )
+
+    for reply_text in (_EXACT_MARKDOWN_REPLY, _EXACT_PLAIN_REPLY):
+        findings, _questions, audit, changes = verify_re_review(
+            [doc0, reply_text], "website", previous, llm_output
+        )
+        by_key = {f.key: f for f in findings}
+
+        assert audit.total_claims == 6
+        assert audit.quotes_matched == 6
+        assert audit.quotes_unmatched == 0
+        assert audit.unverified_downgrades == 0
+
+        # Original Confirmed deliverable stays intact on doc 0 without duplicates.
+        assert by_key["primary_deliverable"].status == "Confirmed"
+        assert by_key["primary_deliverable"].span is not None
+        assert by_key["primary_deliverable"].span.doc == 0
+        assert len([f for f in findings if f.key == "budget"]) == 1
+
+        # All 6 newly verified claims map to exact UTF-16 slices in reply_text (doc 1).
+        for key in (
+            "design_constraints",
+            "budget",
+            "launch_date",
+            "content_owner",
+            "modern_design_criteria",
+            "delivery_timeline",
+        ):
+            f = by_key[key]
+            assert f.status == "Confirmed"
+            assert f.span is not None
+            assert f.span.doc == 1
+            assert _utf16_slice(reply_text, f.span.start, f.span.end) == f.source_quote
+
+        resolved_keys = {c.key for c in changes if c.kind == "resolved"}
+        assert {"design_constraints", "budget", "launch_date", "content_owner"}.issubset(resolved_keys)
+
+
+def test_markdown_normalization_rejects_paraphrases_identifiers_and_wrong_doc() -> None:
+    # Paraphrase must still fail.
+    assert match_quote("Budget: ₹50,000 total", _EXACT_MARKDOWN_REPLY) is None
+    # Non-emphasis underscores in identifiers and standalone * must not be stripped.
+    assert match_quote("primarydeliverable", "Use primary_deliverable key") is None
+    assert match_quote("2 3 = 6", "Formula is 2 * 3 = 6") is None
+    # Paired *italic* and _italic_ work and preserve exact original span.
+    italic_doc = "Client wants *minimalist* layout and _mobile-first_ grid."
+    m1 = match_quote("wants minimalist layout", italic_doc)
+    assert m1 is not None and italic_doc[m1[0] : m1[1]] == "wants *minimalist* layout"
+    m2 = match_quote("and mobile-first grid", italic_doc)
+    assert m2 is not None and italic_doc[m2[0] : m2[1]] == "and _mobile-first_ grid"
+    # Wrong-document quote in re-review must still fail and never overwrite verified prior claim.
+    doc0 = "Build a modern website quickly"
+    previous = [
+        PriorClaim(
+            key="primary_deliverable",
+            category="deliverable",
+            label="Primary deliverable",
+            value="Website",
+            status="Confirmed",
+            source_quote="website",
+            doc=0,
+        )
+    ]
+    bad_llm = LLMOutput(
+        claims=[
+            Claim(
+                key="primary_deliverable",
+                category="deliverable",
+                label="Primary deliverable",
+                value="Wrong overwrite",
+                status="Confirmed",
+                source_quote="Build a modern website quickly",  # only in doc0, not doc1
+            )
+        ],
+        questions=[],
+    )
+    findings, _qs, audit, changes = verify_re_review(
+        [doc0, _EXACT_MARKDOWN_REPLY], "website", previous, bad_llm
+    )
+    by_key = {f.key: f for f in findings}
+    assert audit.quotes_unmatched == 1
+    assert audit.unverified_downgrades == 1
+    assert by_key["primary_deliverable"].value == "Website"
+    assert changes == []
