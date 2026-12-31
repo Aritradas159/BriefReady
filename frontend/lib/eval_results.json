@@ -1,0 +1,370 @@
+{
+  "run_at": "2026-12-31T08:10:29Z",
+  "cached": false,
+  "total_cases": 10,
+  "succeeded_cases": 10,
+  "failed_cases": 0,
+  "models_used": {
+    "openai/gpt-oss-120b": 10
+  },
+  "metrics": {
+    "quote_citation_matched": 41,
+    "quote_citation_total": 45,
+    "quote_citation_match_rate_pct": 91.1,
+    "unsupported_confirmations_caught": 4,
+    "vague_downgrades": 0,
+    "surviving_unverified_confirmations": 0,
+    "vague_terms_flagged": 23,
+    "vague_terms_seeded": 23,
+    "vague_term_recall_pct": 100.0,
+    "control_overflagged_count": 2,
+    "control_total_keys": 20,
+    "control_overflag_rate_pct": 10.0,
+    "avg_latency_ms": 1694
+  },
+  "cases": [
+    {
+      "id": "messy_01_roastery_site",
+      "title": "Specialty coffee roastery website",
+      "group": "messy",
+      "project_type": "website",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1635,
+      "quotes_matched": 3,
+      "quotes_unmatched": 0,
+      "quotes_cited": 3,
+      "unverified_downgrades": 0,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 2,
+      "unclear_count": 3,
+      "missing_count": 3,
+      "questions_count": 6,
+      "seeded_vague_terms": [
+        "modern",
+        "clean",
+        "ASAP"
+      ],
+      "flagged_seeded_vague_terms": [
+        "modern",
+        "clean",
+        "ASAP"
+      ],
+      "control_total_keys": 0,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "messy_02_law_redesign",
+      "title": "Boutique law firm redesign",
+      "group": "messy",
+      "project_type": "website",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1850,
+      "quotes_matched": 5,
+      "quotes_unmatched": 0,
+      "quotes_cited": 5,
+      "unverified_downgrades": 0,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 2,
+      "unclear_count": 3,
+      "missing_count": 1,
+      "questions_count": 4,
+      "seeded_vague_terms": [
+        "simple",
+        "user-friendly",
+        "affordable",
+        "soon"
+      ],
+      "flagged_seeded_vague_terms": [
+        "simple",
+        "user-friendly",
+        "affordable",
+        "soon"
+      ],
+      "control_total_keys": 0,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "messy_03_physio_portal",
+      "title": "Physiotherapy patient portal web app",
+      "group": "messy",
+      "project_type": "web_app",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1194,
+      "quotes_matched": 3,
+      "quotes_unmatched": 0,
+      "quotes_cited": 3,
+      "unverified_downgrades": 0,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 2,
+      "unclear_count": 3,
+      "missing_count": 4,
+      "questions_count": 7,
+      "seeded_vague_terms": [
+        "fast",
+        "scalable",
+        "tight"
+      ],
+      "flagged_seeded_vague_terms": [
+        "fast",
+        "scalable",
+        "tight"
+      ],
+      "control_total_keys": 0,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "messy_04_warehouse_app",
+      "title": "Warehouse stock tracking web app",
+      "group": "messy",
+      "project_type": "web_app",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1409,
+      "quotes_matched": 3,
+      "quotes_unmatched": 0,
+      "quotes_cited": 3,
+      "unverified_downgrades": 0,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 2,
+      "unclear_count": 4,
+      "missing_count": 4,
+      "questions_count": 8,
+      "seeded_vague_terms": [
+        "quick",
+        "clean",
+        "user-friendly",
+        "affordable"
+      ],
+      "flagged_seeded_vague_terms": [
+        "quick",
+        "clean",
+        "user-friendly",
+        "affordable"
+      ],
+      "control_total_keys": 0,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "messy_05_stripe_qbo",
+      "title": "Stripe to QuickBooks invoice sync",
+      "group": "messy",
+      "project_type": "automation",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1687,
+      "quotes_matched": 2,
+      "quotes_unmatched": 1,
+      "quotes_cited": 3,
+      "unverified_downgrades": 1,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 2,
+      "unclear_count": 3,
+      "missing_count": 5,
+      "questions_count": 8,
+      "seeded_vague_terms": [
+        "simple",
+        "quickly",
+        "ASAP"
+      ],
+      "flagged_seeded_vague_terms": [
+        "simple",
+        "quickly",
+        "ASAP"
+      ],
+      "control_total_keys": 0,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "messy_06_hr_onboarding",
+      "title": "Employee onboarding automation",
+      "group": "messy",
+      "project_type": "automation",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1657,
+      "quotes_matched": 3,
+      "quotes_unmatched": 1,
+      "quotes_cited": 4,
+      "unverified_downgrades": 1,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 2,
+      "unclear_count": 3,
+      "missing_count": 4,
+      "questions_count": 7,
+      "seeded_vague_terms": [
+        "fast",
+        "scalable",
+        "soon"
+      ],
+      "flagged_seeded_vague_terms": [
+        "fast",
+        "scalable",
+        "soon"
+      ],
+      "control_total_keys": 0,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "messy_07_photo_emoji",
+      "title": "Wedding photographer site (emoji + smart quotes)",
+      "group": "messy",
+      "project_type": "website",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 3188,
+      "quotes_matched": 4,
+      "quotes_unmatched": 0,
+      "quotes_cited": 4,
+      "unverified_downgrades": 0,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 2,
+      "unclear_count": 3,
+      "missing_count": 2,
+      "questions_count": 5,
+      "seeded_vague_terms": [
+        "modern",
+        "quick",
+        "tight"
+      ],
+      "flagged_seeded_vague_terms": [
+        "modern",
+        "quick",
+        "tight"
+      ],
+      "control_total_keys": 0,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "control_01_website",
+      "title": "Clean Control: Architecture studio website",
+      "group": "control",
+      "project_type": "website",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1261,
+      "quotes_matched": 6,
+      "quotes_unmatched": 0,
+      "quotes_cited": 6,
+      "unverified_downgrades": 0,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 6,
+      "unclear_count": 0,
+      "missing_count": 0,
+      "questions_count": 0,
+      "seeded_vague_terms": [],
+      "flagged_seeded_vague_terms": [],
+      "control_total_keys": 6,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "control_02_web_app",
+      "title": "Clean Control: Fleet maintenance web app",
+      "group": "control",
+      "project_type": "web_app",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1362,
+      "quotes_matched": 5,
+      "quotes_unmatched": 2,
+      "quotes_cited": 7,
+      "unverified_downgrades": 2,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 5,
+      "unclear_count": 0,
+      "missing_count": 2,
+      "questions_count": 2,
+      "seeded_vague_terms": [],
+      "flagged_seeded_vague_terms": [],
+      "control_total_keys": 7,
+      "control_overflagged_keys": [
+        "core_features",
+        "auth_and_security"
+      ],
+      "control_extra_unclear": []
+    },
+    {
+      "id": "control_03_automation",
+      "title": "Clean Control: Support ticket triage automation",
+      "group": "control",
+      "project_type": "automation",
+      "status": "ok",
+      "error_code": null,
+      "model": "openai/gpt-oss-120b",
+      "models_attempted": [
+        "openai/gpt-oss-120b"
+      ],
+      "latency_ms": 1696,
+      "quotes_matched": 7,
+      "quotes_unmatched": 0,
+      "quotes_cited": 7,
+      "unverified_downgrades": 0,
+      "vague_downgrades": 0,
+      "surviving_unverified_confirmations": 0,
+      "confirmed_count": 7,
+      "unclear_count": 0,
+      "missing_count": 0,
+      "questions_count": 0,
+      "seeded_vague_terms": [],
+      "flagged_seeded_vague_terms": [],
+      "control_total_keys": 7,
+      "control_overflagged_keys": [],
+      "control_extra_unclear": []
+    }
+  ]
+}

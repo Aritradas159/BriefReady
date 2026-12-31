@@ -1,4 +1,4 @@
-import { FileCheck2, ShieldCheck } from "lucide-react";
+import { BarChart3, FileCheck2, ShieldCheck } from "lucide-react";
 import { cn } from "@/lib/cn";
 import type { Audit, ProjectType } from "@/lib/types";
 import { PROJECT_TYPES } from "@/lib/types";
@@ -8,12 +8,14 @@ export default function TopBar({
   onProjectType,
   audit,
   onOpenAudit,
+  onOpenBenchmarks,
   disabled,
 }: {
   projectType: ProjectType;
   onProjectType: (type: ProjectType) => void;
   audit: Audit | null;
   onOpenAudit: () => void;
+  onOpenBenchmarks: () => void;
   disabled: boolean;
 }) {
   const downgrades = audit ? audit.vague_downgrades + audit.unverified_downgrades : 0;
@@ -54,6 +56,15 @@ export default function TopBar({
         </div>
 
         <div className="ml-auto flex shrink-0 items-center gap-2">
+          <button
+            type="button"
+            onClick={onOpenBenchmarks}
+            aria-haspopup="dialog"
+            className="inline-flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1 text-[13px] font-medium text-ink-2 hover:bg-inset hover:text-ink focus-visible:outline-2 focus-visible:outline-ink"
+          >
+            <BarChart3 aria-hidden className="size-3.5 text-ink" />
+            Benchmarks
+          </button>
           <button
             type="button"
             onClick={onOpenAudit}

@@ -16,6 +16,7 @@ import {
   Sparkles,
 } from "lucide-react";
 import AuditDrawer from "./AuditDrawer";
+import BenchmarksModal from "./BenchmarksModal";
 import BriefTab from "./BriefTab";
 import FindingsTab from "./FindingsTab";
 import PrintBrief from "./PrintBrief";
@@ -85,6 +86,7 @@ export default function BriefReadyApp() {
   const [copied, setCopied] = useState<"markdown" | "questions" | null>(null);
 
   const [auditOpen, setAuditOpen] = useState(false);
+  const [benchmarksOpen, setBenchmarksOpen] = useState(false);
   const [gateResult, setGateResult] = useState<{ audit: Audit; cached: boolean } | null>(null);
   const [gateBusy, setGateBusy] = useState(false);
   const [gateError, setGateError] = useState<ApiError | null>(null);
@@ -411,6 +413,7 @@ export default function BriefReadyApp() {
           onProjectType={setProjectType}
           audit={result?.audit ?? null}
           onOpenAudit={() => setAuditOpen(true)}
+          onOpenBenchmarks={() => setBenchmarksOpen(true)}
           disabled={busy}
         />
 
@@ -827,6 +830,11 @@ export default function BriefReadyApp() {
           gateBusy={gateBusy}
           gateError={gateError}
           onRunGate={handleRunGate}
+        />
+
+        <BenchmarksModal
+          open={benchmarksOpen}
+          onClose={() => setBenchmarksOpen(false)}
         />
       </div>
 
