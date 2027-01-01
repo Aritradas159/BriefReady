@@ -46,7 +46,9 @@ export default function QuestionsTab({
             <span
               className={cn(
                 "h-fit shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium",
-                q.priority === "High" ? "bg-ink text-white" : "border border-line bg-inset text-ink-2",
+                q.priority === "High"
+                  ? "bg-ink text-surface"
+                  : "border border-line bg-inset text-ink-2",
               )}
             >
               {q.priority}
@@ -88,7 +90,7 @@ export default function QuestionsTab({
             className="inline-flex items-center gap-1.5 rounded-md border border-line px-2.5 py-1 text-xs font-medium hover:bg-inset focus-visible:outline-2 focus-visible:outline-ink"
           >
             {copied ? (
-              <Check aria-hidden className="size-3.5 text-emerald-700" />
+              <Check aria-hidden className="size-3.5 text-status-success" />
             ) : (
               <Copy aria-hidden className="size-3.5" />
             )}

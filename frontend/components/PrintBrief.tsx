@@ -26,9 +26,9 @@ export default function PrintBrief({
   const questions = sortQuestions(result.questions);
 
   return (
-    <div id="print-brief" className="hidden text-[11pt] leading-relaxed text-black print:block">
-      <h1 className="text-xl font-semibold">BriefReady: {projectTypeLabel(result.projectType)} brief</h1>
-      <p className="mt-1 text-sm text-zinc-600">
+    <div id="print-brief" className="hidden bg-white text-[11pt] leading-relaxed text-[#111827] print:block">
+      <h1 className="text-xl font-semibold text-[#111827]">BriefReady: {projectTypeLabel(result.projectType)} brief</h1>
+      <p className="mt-1 text-sm text-[#4B5563]">
         {counts.Confirmed} confirmed · {counts.Unclear} unclear · {counts.Missing} missing ·{" "}
         {result.documents.length > 1 ? `${result.documents.length - 1} client repl${result.documents.length > 2 ? "ies" : "y"} reviewed` : "original request only"}
       </p>
@@ -38,7 +38,7 @@ export default function PrintBrief({
         if (items.length === 0) return null;
         return (
           <section key={category} className="mt-5 break-inside-avoid">
-            <h2 className="border-b border-zinc-300 pb-1 text-sm font-semibold uppercase tracking-wide">
+            <h2 className="border-b border-[#D1D5DB] pb-1 text-sm font-semibold uppercase tracking-wide text-[#111827]">
               {CATEGORY_LABEL[category]}
             </h2>
             <ul className="mt-2 space-y-2">
@@ -55,14 +55,14 @@ export default function PrintBrief({
                       <>
                         <div>{edit ?? decodeDisplayText(f.value ?? "")}</div>
                         {f.source_quote && (
-                          <div className="font-mono text-[9pt] text-zinc-600">
+                          <div className="font-mono text-[9pt] text-[#4B5563]">
                             Source{f.span ? ` (${docLabel(f.span.doc)})` : ""}: “{f.source_quote}”
                           </div>
                         )}
                         {f.additional_quotes?.map((quote, idx) => {
                           const extraSpan = f.additional_spans?.[idx];
                           return (
-                            <div key={idx} className="font-mono text-[9pt] text-zinc-600">
+                            <div key={idx} className="font-mono text-[9pt] text-[#4B5563]">
                               Source{extraSpan ? ` (${docLabel(extraSpan.doc)})` : ""}: “{quote}”
                             </div>
                           );
@@ -70,7 +70,7 @@ export default function PrintBrief({
                       </>
                     ) : (
                       <>
-                        <div className="italic text-zinc-600">To be confirmed</div>
+                        <div className="italic text-[#4B5563]">To be confirmed</div>
                         {edit && <div>Note: {edit}</div>}
                       </>
                     )}
@@ -89,7 +89,7 @@ export default function PrintBrief({
 
       {questions.length > 0 && (
         <section className="mt-6 break-inside-avoid">
-          <h2 className="border-b border-zinc-300 pb-1 text-sm font-semibold uppercase tracking-wide">
+          <h2 className="border-b border-[#D1D5DB] pb-1 text-sm font-semibold uppercase tracking-wide text-[#111827]">
             Open questions
           </h2>
           <ol className="mt-2 list-decimal space-y-1 pl-5">
@@ -102,7 +102,7 @@ export default function PrintBrief({
         </section>
       )}
 
-      <p className="mt-6 text-[9pt] text-zinc-500">
+      <p className="mt-6 text-[9pt] text-[#6B7280]">
         Verifier: {result.audit.quotes_matched}/{result.audit.total_claims} quotes matched,{" "}
         {result.audit.quotes_unmatched} unmatched, {result.audit.vague_downgrades} vague downgrades,{" "}
         {result.audit.unverified_downgrades} unverified downgrades (last {result.lastRun}).
