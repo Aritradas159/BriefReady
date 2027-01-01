@@ -429,6 +429,22 @@ def _reconcile_questions(
     for finding in findings:
         if finding.status not in ("Unclear", "Missing"):
             continue
+        if finding.value and finding.value.startswith("Conflict requires review:"):
+            # Replace any non-conflict question for this key with an explicit conflict review prompt.
+            kept_questions = [q for q in kept_questions if q.key != finding.key]
+            kept_questions.append(
+                Question(
+                    key=finding.key,
+                    text=(
+                        f"Conflicting requirements detected for {finding.label}: "
+                        f"{finding.value.removeprefix('Conflict requires review:').strip()}. "
+                        "Which requirement should apply?"
+                    ),
+                    priority="High",
+                )
+            )
+            covered_keys.add(finding.key)
+            continue
         if finding.key in covered_keys:
             continue
         item = checklist_map.get(finding.key)
@@ -643,15 +659,176 @@ def verify_analyze(
 
 
 _REPLACEMENT_CUE_RE = re.compile(
-    r"\b(?:instead|replace|replacing|replaced|switch|switching|switched|"
-    r"drop|dropped|remove|removing|removed|no longer|rather than|cancel|cancelled|canceled)\b",
+    r"\b(?:"
+    r"instead(?:\s+of)?|"
+    r"replace(?:s|d|ing)?|"
+    r"no\s+longer|"
+    r"rather\s+than|"
+    r"scrap(?:ped|ping)?|"
+    r"switch(?:ed|ing)?\s+(?:from|to)|"
+    r"(?:drop|remove)\s+(?:the\s+)?(?:earlier|previous|old|existing|original)|"
+    r"(?:do\s+not|don['’]t)\s+(?:want|need|include|build)\s+(?:the\s+)?(?:earlier|previous|old|existing|original)"
+    r")\b",
     re.IGNORECASE,
 )
+
+# Multi-faceted constraint keys where independent requirements (e.g. visual design + 2s load time)
+# should be preserved additively unless explicitly replaced or contradictory.
+_COMPOSITE_ADDITIVE_KEYS: frozenset[str] = frozenset(
+    {
+        "design_constraints",
+        "integrations",
+        "systems_and_constraints",
+    }
+)
+
+_NEGATION_TARGET_RE = re.compile(
+    r"\b(?:no|without|never|disallow(?:ed|ing)?|prohibit(?:ed|ing)?|exclude(?:d|ing)?)\s+"
+    r"(?:any\s+)?([a-z][a-z0-9-]*(?:\s+[a-z][a-z0-9-]*)?)",
+    re.IGNORECASE,
+)
+
+_NON_PROHIBITIVE_NEGATION_STARTERS: frozenset[str] = frozenset(
+    {
+        "specific",
+        "particular",
+        "preference",
+        "preferences",
+        "preferred",
+        "issue",
+        "issues",
+        "problem",
+        "problems",
+        "idea",
+        "rush",
+        "need",
+        "extra",
+    }
+)
+
+_PAGE_LOAD_TIME_RE = re.compile(
+    r"\b(?:load|loads|loading|render|renders)\b[^.\n]{0,45}?"
+    r"\b(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|secs|seconds?)\b",
+    re.IGNORECASE,
+)
+
+_API_RESPONSE_TIME_RE = re.compile(
+    r"\b(?:api|endpoint|server|response|responses|latency)\b[^.\n]{0,45}?"
+    r"\b(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|secs|seconds?)\b",
+    re.IGNORECASE,
+)
+
+_POLAR_OPPOSITES: tuple[tuple[str, str], ...] = (
+    ("light mode only", "dark mode"),
+    ("dark mode only", "light mode"),
+    ("desktop only", "mobile"),
+    ("mobile only", "desktop"),
+    ("static only", "cms"),
+    ("static only", "admin dashboard"),
+    ("static only", "online payments"),
+    ("offline only", "online"),
+)
+
+
+def _is_additive_finding(baseline: Finding) -> bool:
+    return baseline.category == "feature" or baseline.key in _COMPOSITE_ADDITIVE_KEYS
 
 
 def _is_explicit_replacement(finding: Finding) -> bool:
     quotes = [q for q in [finding.source_quote, *finding.additional_quotes] if q]
     return any(_REPLACEMENT_CUE_RE.search(q) is not None for q in quotes)
+
+
+def _combined_text(finding: Finding) -> str:
+    parts = [finding.value or "", finding.source_quote or "", *finding.additional_quotes]
+    return " ".join(p for p in parts if p).lower()
+
+
+def _extract_negated_phrases(text: str) -> set[str]:
+    phrases: set[str] = set()
+    for match in _NEGATION_TARGET_RE.finditer(text):
+        phrase = match.group(1).strip().lower()
+        words = phrase.split()
+        if not words or words[0] in _NON_PROHIBITIVE_NEGATION_STARTERS:
+            continue
+        if len(words[0]) >= 3:
+            phrases.add(phrase)
+    return phrases
+
+
+def _has_positive_mention(text: str, phrase: str) -> bool:
+    escaped = re.escape(phrase)
+    for match in re.finditer(rf"\b{escaped}\b", text, re.IGNORECASE):
+        prefix = text[max(0, match.start() - 25) : match.start()]
+        if not re.search(
+            r"\b(?:no|without|never|not|disallow(?:ed|ing)?|prohibit(?:ed|ing)?|exclude(?:d|ing)?)\s+(?:any\s+)?$",
+            prefix,
+            re.IGNORECASE,
+        ):
+            return True
+    return False
+
+
+def _extract_perf_thresholds_ms(text: str) -> dict[str, set[float]]:
+    buckets: dict[str, set[float]] = {"page_load": set(), "api_response": set()}
+    for bucket_name, pattern in (
+        ("page_load", _PAGE_LOAD_TIME_RE),
+        ("api_response", _API_RESPONSE_TIME_RE),
+    ):
+        for match in pattern.finditer(text):
+            num = float(match.group(1))
+            unit = match.group(2).lower()
+            buckets[bucket_name].add(num if unit.startswith("m") else num * 1000.0)
+    return buckets
+
+
+def _detect_requirement_conflict(baseline: Finding, incoming: Finding) -> bool:
+    """Return True if `baseline` and `incoming` state genuinely contradictory requirements."""
+    base_text = _combined_text(baseline)
+    inc_text = _combined_text(incoming)
+
+    # 1. Direct negation contradiction (one side requires X, the other prohibits X).
+    for phrase in _extract_negated_phrases(inc_text):
+        if _has_positive_mention(base_text, phrase):
+            return True
+    for phrase in _extract_negated_phrases(base_text):
+        if _has_positive_mention(inc_text, phrase):
+            return True
+
+    # 2. Mutually exclusive polar opposites.
+    for exclusive, opposite in _POLAR_OPPOSITES:
+        if (exclusive in base_text and re.search(rf"\b{re.escape(opposite)}\b", inc_text)) or (
+            exclusive in inc_text and re.search(rf"\b{re.escape(opposite)}\b", base_text)
+        ):
+            return True
+
+    # 3. Conflicting numeric thresholds within the SAME performance metric bucket.
+    base_perf = _extract_perf_thresholds_ms(base_text)
+    inc_perf = _extract_perf_thresholds_ms(inc_text)
+    for bucket in ("page_load", "api_response"):
+        if base_perf[bucket] and inc_perf[bucket] and base_perf[bucket] != inc_perf[bucket]:
+            return True
+
+    return False
+
+
+def _flag_conflict_finding(baseline: Finding, incoming: Finding) -> Finding:
+    """Preserve both verified excerpts and mark status Unclear for human conflict review."""
+    merged = _merge_verified_findings(baseline, incoming)
+    before_summary = baseline.value or baseline.source_quote or ""
+    after_summary = incoming.value or incoming.source_quote or ""
+    return Finding(
+        key=merged.key,
+        category=merged.category,
+        label=merged.label,
+        value=f"Conflict requires review: {before_summary} vs. {after_summary}",
+        status="Unclear",
+        source_quote=merged.source_quote,
+        span=merged.span,
+        vague_terms=merged.vague_terms,
+        additional_quotes=merged.additional_quotes,
+        additional_spans=merged.additional_spans,
+    )
 
 
 def _verify_prior_claim_against_docs(
@@ -806,14 +983,18 @@ def verify_re_review(
             )
         elif before_status == "Confirmed" and new_finding.status == "Confirmed":
             if _norm_value(before_value) != _norm_value(new_finding.value):
-                # Additive semantics for feature claims unless the reply explicitly replaces/removes them;
-                # replacement semantics for scalar constraints/dates/deliverables/responsibilities.
-                if (
-                    baseline is not None
-                    and baseline.category == "feature"
-                    and not _is_explicit_replacement(new_finding)
-                ):
-                    updated = _merge_verified_findings(baseline, new_finding)
+                # 1. Explicit replacement cues always replace the earlier requirement.
+                # 2. For additive keys (features + composite constraints):
+                #    - Genuine contradictions are flagged as Unclear for human review (never merged as Confirmed).
+                #    - Compatible additions preserve prior values & excerpts and append new ones.
+                # 3. Scalar keys (budget, launch_date, deliverable, owner) replace on revision.
+                if baseline is not None and _is_additive_finding(baseline):
+                    if _is_explicit_replacement(new_finding):
+                        updated = new_finding
+                    elif _detect_requirement_conflict(baseline, new_finding):
+                        updated = _flag_conflict_finding(baseline, new_finding)
+                    else:
+                        updated = _merge_verified_findings(baseline, new_finding)
                 else:
                     updated = new_finding
                 merged_by_key[key] = updated
@@ -822,7 +1003,7 @@ def verify_re_review(
                         key=key,
                         before_status="Confirmed",
                         before_value=before_value,
-                        after_status="Confirmed",
+                        after_status=updated.status,
                         after_value=updated.value,
                         kind="changed",
                     )

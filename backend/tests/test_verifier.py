@@ -1484,3 +1484,308 @@ def test_re_review_explicit_replacement_vs_additive_feature_update() -> None:
     assert cf2.span is not None and cf2.span.doc == 2
     assert cf2.additional_quotes == []
     assert any(c.key == "core_features" and c.kind == "changed" for c in changes2)
+
+
+def test_re_review_reply2_preserves_features_with_cancel_and_independent_performance_constraint() -> None:
+    doc0 = "Need a modern booking website for our salon ASAP with online payments and WhatsApp updates."
+    doc1 = (
+        "Core features: online payments, WhatsApp updates, service selection, and appointment slot booking. "
+        "Design constraints: clean, premium design, mobile-friendly layout, and easy navigation."
+    )
+    doc2 = (
+        "We also want customers to be able to cancel or reschedule appointments online. "
+        "Please include an admin dashboard where our staff can manage bookings and update service availability. "
+        "For performance, the website should load its main pages within 2 seconds under normal usage."
+    )
+
+    previous = [
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value="online payments, WhatsApp updates, service selection, appointment slot booking",
+            status="Confirmed",
+            source_quote="online payments, WhatsApp updates, service selection, and appointment slot booking",
+            doc=1,
+        ),
+        PriorClaim(
+            key="design_constraints",
+            category="constraint",
+            label="Design & technical constraints",
+            value="clean, premium design, mobile-friendly layout, easy navigation",
+            status="Confirmed",
+            source_quote="clean, premium design, mobile-friendly layout, and easy navigation",
+            doc=1,
+        ),
+    ]
+
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="Online appointment cancellation/rescheduling; staff admin dashboard to manage bookings and service availability",
+                status="Confirmed",
+                source_quote=(
+                    "We also want customers to be able to cancel or reschedule appointments online. "
+                    "Please include an admin dashboard where our staff can manage bookings and update service availability."
+                ),
+            ),
+            Claim(
+                key="design_constraints",
+                category="constraint",
+                label="Design & technical constraints",
+                value="Main pages load within 2 seconds under normal usage",
+                status="Confirmed",
+                source_quote="For performance, the website should load its main pages within 2 seconds under normal usage.",
+            ),
+        ],
+        questions=[],
+    )
+
+    findings, _questions, audit, changes = verify_re_review(
+        [doc0, doc1, doc2], "website", previous, llm_output
+    )
+    by_key = {f.key: f for f in findings}
+    changes_by_key = {c.key: c for c in changes}
+    docs = [doc0, doc1, doc2]
+
+    assert audit.quotes_matched == 2
+    assert audit.quotes_unmatched == 0
+
+    # 1. Core features: "cancel or reschedule appointments" is an additive feature, NOT a replacement.
+    cf = by_key["core_features"]
+    assert cf.status == "Confirmed"
+    assert "online payments" in (cf.value or "")
+    assert "appointment slot booking" in (cf.value or "")
+    assert "admin dashboard" in (cf.value or "")
+    assert cf.span is not None and cf.span.doc == 1
+    assert _utf16_slice(doc1, cf.span.start, cf.span.end) == cf.source_quote
+    assert len(cf.additional_quotes) == 1
+    assert len(cf.additional_spans) == 1 and cf.additional_spans[0].doc == 2
+    assert _utf16_slice(docs[2], cf.additional_spans[0].start, cf.additional_spans[0].end) == cf.additional_quotes[0]
+    assert changes_by_key["core_features"].kind == "changed"
+    assert changes_by_key["core_features"].after_status == "Confirmed"
+
+    # 2. Design constraints: 2-second performance requirement is appended without erasing design constraints.
+    dc = by_key["design_constraints"]
+    assert dc.status == "Confirmed"
+    assert "mobile-friendly layout" in (dc.value or "")
+    assert "2 seconds" in (dc.value or "")
+    assert dc.span is not None and dc.span.doc == 1
+    assert _utf16_slice(doc1, dc.span.start, dc.span.end) == dc.source_quote
+    assert len(dc.additional_quotes) == 1
+    assert len(dc.additional_spans) == 1 and dc.additional_spans[0].doc == 2
+    assert _utf16_slice(docs[2], dc.additional_spans[0].start, dc.additional_spans[0].end) == dc.additional_quotes[0]
+    assert changes_by_key["design_constraints"].kind == "changed"
+    assert changes_by_key["design_constraints"].after_status == "Confirmed"
+
+
+def test_re_review_explicit_replacement_phrases_replace_prior_requirement() -> None:
+    doc0 = "We want online payments and WordPress CMS."
+    doc1 = "Replace WordPress CMS with a custom Next.js frontend. We no longer need online payments."
+
+    previous = [
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value="Online payments",
+            status="Confirmed",
+            source_quote="online payments",
+            doc=0,
+        ),
+        PriorClaim(
+            key="design_constraints",
+            category="constraint",
+            label="Design & technical constraints",
+            value="WordPress CMS",
+            status="Confirmed",
+            source_quote="WordPress CMS",
+            doc=0,
+        ),
+    ]
+
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="No online payments",
+                status="Confirmed",
+                source_quote="We no longer need online payments.",
+            ),
+            Claim(
+                key="design_constraints",
+                category="constraint",
+                label="Design & technical constraints",
+                value="Custom Next.js frontend",
+                status="Confirmed",
+                source_quote="Replace WordPress CMS with a custom Next.js frontend.",
+            ),
+        ],
+        questions=[],
+    )
+
+    findings, _questions, _audit, changes = verify_re_review(
+        [doc0, doc1], "website", previous, llm_output
+    )
+    by_key = {f.key: f for f in findings}
+
+    assert by_key["core_features"].status == "Confirmed"
+    assert by_key["core_features"].value == "No online payments"
+    assert by_key["core_features"].span is not None and by_key["core_features"].span.doc == 1
+    assert by_key["core_features"].additional_quotes == []
+
+    assert by_key["design_constraints"].status == "Confirmed"
+    assert by_key["design_constraints"].value == "Custom Next.js frontend"
+    assert by_key["design_constraints"].span is not None and by_key["design_constraints"].span.doc == 1
+    assert by_key["design_constraints"].additional_quotes == []
+    assert {c.key for c in changes} == {"core_features", "design_constraints"}
+
+
+def test_re_review_flags_contradictory_requirements_for_human_review() -> None:
+    doc0 = (
+        "Core features: online payments and appointment booking. "
+        "Performance: main pages must load within 2 seconds."
+    )
+    doc1 = (
+        "Checkout should work without online payments. "
+        "Pages can load within 5 seconds on mobile."
+    )
+
+    previous = [
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value="Online payments and appointment booking",
+            status="Confirmed",
+            source_quote="online payments and appointment booking",
+            doc=0,
+        ),
+        PriorClaim(
+            key="design_constraints",
+            category="constraint",
+            label="Design & technical constraints",
+            value="Main pages must load within 2 seconds",
+            status="Confirmed",
+            source_quote="main pages must load within 2 seconds",
+            doc=0,
+        ),
+    ]
+
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="Checkout without online payments",
+                status="Confirmed",
+                source_quote="Checkout should work without online payments.",
+            ),
+            Claim(
+                key="design_constraints",
+                category="constraint",
+                label="Design & technical constraints",
+                value="Pages load within 5 seconds on mobile",
+                status="Confirmed",
+                source_quote="Pages can load within 5 seconds on mobile.",
+            ),
+        ],
+        questions=[],
+    )
+
+    findings, questions, _audit, changes = verify_re_review(
+        [doc0, doc1], "website", previous, llm_output
+    )
+    by_key = {f.key: f for f in findings}
+    q_by_key = {q.key: q for q in questions}
+
+    for key in ("core_features", "design_constraints"):
+        f = by_key[key]
+        # Must NOT merge contradictions as Confirmed; must flag Unclear + preserve both docs' quotes.
+        assert f.status == "Unclear"
+        assert (f.value or "").startswith("Conflict requires review:")
+        assert f.span is not None and f.span.doc == 0
+        assert len(f.additional_quotes) == 1
+        assert len(f.additional_spans) == 1 and f.additional_spans[0].doc == 1
+        assert key in q_by_key
+        assert q_by_key[key].priority == "High"
+        assert "Conflicting requirements detected" in q_by_key[key].text
+
+    assert all(c.after_status == "Unclear" and c.kind == "changed" for c in changes)
+
+
+def test_re_review_allows_compatible_perf_metrics_and_independent_negations() -> None:
+    doc0 = (
+        "Core features: online booking and customer reviews. "
+        "Performance: main pages should load within 2 seconds."
+    )
+    doc1 = (
+        "We also want appointment reminders, with no online chat widget. "
+        "API responses should return within 500ms."
+    )
+
+    previous = [
+        PriorClaim(
+            key="core_features",
+            category="feature",
+            label="Core features",
+            value="Online booking and customer reviews",
+            status="Confirmed",
+            source_quote="online booking and customer reviews",
+            doc=0,
+        ),
+        PriorClaim(
+            key="design_constraints",
+            category="constraint",
+            label="Design & technical constraints",
+            value="Main pages load within 2 seconds",
+            status="Confirmed",
+            source_quote="main pages should load within 2 seconds",
+            doc=0,
+        ),
+    ]
+
+    llm_output = LLMOutput(
+        claims=[
+            Claim(
+                key="core_features",
+                category="feature",
+                label="Core features",
+                value="Appointment reminders (no online chat widget)",
+                status="Confirmed",
+                source_quote="We also want appointment reminders, with no online chat widget.",
+            ),
+            Claim(
+                key="design_constraints",
+                category="constraint",
+                label="Design & technical constraints",
+                value="API responses within 500ms",
+                status="Confirmed",
+                source_quote="API responses should return within 500ms.",
+            ),
+        ],
+        questions=[],
+    )
+
+    findings, _questions, _audit, changes = verify_re_review(
+        [doc0, doc1], "website", previous, llm_output
+    )
+    by_key = {f.key: f for f in findings}
+
+    # Both should merge cleanly as Confirmed (no false-positive conflict!).
+    assert by_key["core_features"].status == "Confirmed"
+    assert "Online booking" in (by_key["core_features"].value or "")
+    assert "Appointment reminders" in (by_key["core_features"].value or "")
+    assert len(by_key["core_features"].additional_quotes) == 1
+
+    assert by_key["design_constraints"].status == "Confirmed"
+    assert "2 seconds" in (by_key["design_constraints"].value or "")
+    assert "500ms" in (by_key["design_constraints"].value or "")
+    assert len(by_key["design_constraints"].additional_quotes) == 1
+    assert all(c.after_status == "Confirmed" and c.kind == "changed" for c in changes)
