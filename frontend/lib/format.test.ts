@@ -178,3 +178,66 @@ test("briefMarkdown orders High priority questions before Medium to match UI and
   const medPos = md.indexOf("2. [Medium] Who provides copy?");
   assert.ok(highPos > -1 && medPos > highPos);
 });
+
+test("briefMarkdown excludes superseded history_quotes from active brief output", () => {
+  const result: ResultState = {
+    projectType: "website",
+    documents: [
+      "Need online payments and appointment booking.",
+      "We no longer need online payments.",
+      "To clarify, remove online payments completely. We only need appointment booking.",
+    ],
+    findings: [
+      {
+        key: "core_features",
+        category: "feature",
+        label: "Core features",
+        value: "appointment booking",
+        status: "Confirmed",
+        source_quote:
+          "To clarify, remove online payments completely. We only need appointment booking.",
+        span: { doc: 2, start: 0, end: 80 },
+        vague_terms: [],
+        additional_quotes: [],
+        additional_spans: [],
+        history_quotes: [
+          "online payments and appointment booking",
+          "We no longer need online payments.",
+        ],
+        history_spans: [
+          { doc: 0, start: 5, end: 44 },
+          { doc: 1, start: 0, end: 34 },
+        ],
+      },
+    ],
+    questions: [],
+    audit: {
+      total_claims: 1,
+      quotes_matched: 1,
+      quotes_unmatched: 0,
+      vague_downgrades: 0,
+      unverified_downgrades: 0,
+      entries: [],
+    },
+    cached: false,
+    changes: [
+      {
+        key: "core_features",
+        before_status: "Unclear",
+        before_value: "Conflict requires review: Online payments vs. No online payments",
+        after_status: "Confirmed",
+        after_value: "appointment booking",
+        kind: "changed",
+        doc: 2,
+      },
+    ],
+    lastRun: "re-review",
+  };
+
+  const md = briefMarkdown(result, {});
+  assert.match(md, /\*\*Core features\*\* \(Confirmed\): appointment booking/);
+  assert.match(md, /Source \(Reply 2\): "To clarify, remove online payments completely\. We only need appointment booking\."/);
+  assert.doesNotMatch(md, /Additional source/);
+  assert.doesNotMatch(md, /Source \(Original request\)/);
+  assert.doesNotMatch(md, /Source \(Reply 1\)/);
+});

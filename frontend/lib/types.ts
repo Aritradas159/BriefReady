@@ -43,6 +43,8 @@ export interface Finding extends Claim {
   vague_terms: string[];
   additional_quotes?: string[];
   additional_spans?: Span[];
+  history_quotes?: string[];
+  history_spans?: Span[];
 }
 
 export interface AuditEntry {
@@ -64,6 +66,8 @@ export interface PriorClaim extends Claim {
   doc: number | null;
   additional_quotes?: string[];
   additional_docs?: number[];
+  history_quotes?: string[];
+  history_docs?: number[];
 }
 
 export interface Change {

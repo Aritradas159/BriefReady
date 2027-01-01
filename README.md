@@ -41,7 +41,7 @@ BriefReady separates **LLM extraction** from **pure-Python verification**. No cl
 - **Vague-term scanning (`_scan_uncovered_vague_terms`):** Deterministically scans the client text for 12 whole-word vague terms (`modern`, `simple`, `ASAP`, `fast`, `quickly`, `quick`, `clean`, `tight`, `user-friendly`, `soon`, `affordable`, `scalable`). Any `Confirmed` quote containing only vague/filler words is downgraded to `Unclear`, and any vague term missed by the model is surfaced as an `Unclear` finding automatically.
 - **Built-in "Test the gate" (`gate_test=true`):** Injects one synthetic ungrounded `Confirmed` claim before verification and displays its rejection inside the Verifier Audit drawer (never in `findings`).
 - **Honest limitation:** A matched quote proves the exact words exist in the client's message and prevents fabricated facts, while the human reviewer still verifies semantic meaning and intent.
-- **Known limitation:** when a reply replaces part of a multi-item requirement, BriefReady keeps both excerpts, marks it Unclear and asks for confirmation rather than guessing what to delete.
+- **Known limitation:** when a reply replaces part of a multi-item requirement, BriefReady keeps both excerpts, marks it Unclear and asks for confirmation rather than guessing what to delete. Conflicts resolve only when the client explicitly restates the final requirement. A restatement such as 'we only need X' is treated as the complete requirement, so check the Changed history. Benchmarks were measured before later fixes.
 
 ---
 
@@ -55,7 +55,7 @@ BriefReady separates **LLM extraction** from **pure-Python verification**. No cl
    - Dedicated required checklists for **Website**, **Web App**, and **Automation** across all 5 categories (`deliverable`, `feature`, `constraint`, `date`, `responsibility`).
    - Clarifying questions formatted for **WhatsApp** or **Email** (sorted High → Medium), **Copy Markdown**, **Copy Questions**, and **Print / PDF** (renders the full brief from any active tab).
 3. **Hallucination Regression & 10-Case Unseen-Request Evaluation Suite**
-   - 20 automated backend unit/API tests (`backend/tests/test_verifier.py`), 11-check Playwright E2E suite (`scripts/e2e_test.py`), and a frozen 10-case unseen evaluation benchmark (`backend/tests/eval_suite.py`) surfaced in-app via the **Benchmarks** modal.
+   - 68 backend tests (`backend/tests/`), 13 frontend unit tests (`frontend/lib/*.test.ts`), 11/11 Playwright E2E suite (`scripts/e2e_test.py`), and a frozen 10-case unseen evaluation benchmark (`backend/tests/eval_suite.py`) surfaced in-app via the **Benchmarks** modal.
 
 ---
 

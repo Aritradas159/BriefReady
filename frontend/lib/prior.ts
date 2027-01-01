@@ -36,6 +36,8 @@ export function toPriorClaims(findings: Finding[]): PriorClaimsResult {
   for (const f of ordered) {
     const extraQuotes: string[] = [];
     const extraDocs: number[] = [];
+    const historyQuotes: string[] = [];
+    const historyDocs: number[] = [];
     let ok = true;
     const extras = f.additional_quotes ?? [];
     extras.forEach((quote, idx) => {
@@ -47,10 +49,21 @@ export function toPriorClaims(findings: Finding[]): PriorClaimsResult {
       extraQuotes.push(quote);
       extraDocs.push(doc);
     });
+    const history = f.history_quotes ?? [];
+    history.forEach((quote, idx) => {
+      const doc = f.history_spans?.[idx]?.doc ?? null;
+      if (doc === null || quote.length > MAX_PRIOR_EXCERPT_CHARS) {
+        ok = false;
+        return;
+      }
+      historyQuotes.push(quote);
+      historyDocs.push(doc);
+    });
 
     if (
       !ok ||
       extraQuotes.length > MAX_PRIOR_EXCERPTS ||
+      historyQuotes.length > MAX_PRIOR_EXCERPTS ||
       f.key.length > MAX_PRIOR_KEY_CHARS ||
       f.label.length > MAX_PRIOR_LABEL_CHARS ||
       (f.value?.length ?? 0) > MAX_PRIOR_VALUE_CHARS ||
@@ -71,6 +84,9 @@ export function toPriorClaims(findings: Finding[]): PriorClaimsResult {
       doc: f.span ? f.span.doc : null,
       ...(extraQuotes.length > 0
         ? { additional_quotes: extraQuotes, additional_docs: extraDocs }
+        : {}),
+      ...(historyQuotes.length > 0
+        ? { history_quotes: historyQuotes, history_docs: historyDocs }
         : {}),
     });
   }

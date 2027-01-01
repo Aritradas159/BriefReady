@@ -64,6 +64,8 @@ class Finding(StrictModel):
     vague_terms: list[str]
     additional_quotes: list[str] = Field(default_factory=list)
     additional_spans: list[Span] = Field(default_factory=list)
+    history_quotes: list[str] = Field(default_factory=list)
+    history_spans: list[Span] = Field(default_factory=list)
 
 
 class AuditEntry(StrictModel):
@@ -100,18 +102,22 @@ class PriorClaim(StrictModel):
     doc: int | None = Field(..., ge=0)
     additional_quotes: list[str] = Field(default_factory=list, max_length=MAX_PRIOR_EXCERPTS)
     additional_docs: list[int] = Field(default_factory=list, max_length=MAX_PRIOR_EXCERPTS)
+    history_quotes: list[str] = Field(default_factory=list, max_length=MAX_PRIOR_EXCERPTS)
+    history_docs: list[int] = Field(default_factory=list, max_length=MAX_PRIOR_EXCERPTS)
 
     @model_validator(mode="after")
     def _validate_additional_evidence(self) -> "PriorClaim":
         if len(self.additional_quotes) != len(self.additional_docs):
             raise ValueError("additional_quotes and additional_docs must have the same length.")
-        for d in self.additional_docs:
+        if len(self.history_quotes) != len(self.history_docs):
+            raise ValueError("history_quotes and history_docs must have the same length.")
+        for d in (*self.additional_docs, *self.history_docs):
             if d < 0:
-                raise ValueError("Each additional_doc must be >= 0.")
-        for q in self.additional_quotes:
+                raise ValueError("Each document index must be >= 0.")
+        for q in (*self.additional_quotes, *self.history_quotes):
             if len(q) > MAX_PRIOR_EXCERPT_CHARS:
                 raise ValueError(
-                    f"Each additional_quote must be at most {MAX_PRIOR_EXCERPT_CHARS} characters."
+                    f"Each excerpt must be at most {MAX_PRIOR_EXCERPT_CHARS} characters."
                 )
         return self
 

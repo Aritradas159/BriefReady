@@ -106,3 +106,30 @@ test("toPriorClaims never silently truncates findings that exceed backend limits
   assert.equal(res.claims.length, 0);
   assert.deepEqual(res.unsendable, ["core_features", "design_constraints"]);
 });
+
+test("toPriorClaims preserves history_quotes and history_docs for resolved conflicts", () => {
+  const resolved: Finding = {
+    key: "core_features",
+    category: "feature",
+    label: "Core features",
+    value: "appointment booking",
+    status: "Confirmed",
+    source_quote: "We only need appointment booking.",
+    span: { doc: 2, start: 0, end: 33 },
+    vague_terms: [],
+    history_quotes: ["online payments", "We no longer need online payments."],
+    history_spans: [
+      { doc: 0, start: 0, end: 15 },
+      { doc: 1, start: 0, end: 34 },
+    ],
+  };
+
+  const res = toPriorClaims([resolved]);
+  assert.deepEqual(res.unsendable, []);
+  assert.equal(res.claims.length, 1);
+  assert.deepEqual(res.claims[0].history_quotes, [
+    "online payments",
+    "We no longer need online payments.",
+  ]);
+  assert.deepEqual(res.claims[0].history_docs, [0, 1]);
+});

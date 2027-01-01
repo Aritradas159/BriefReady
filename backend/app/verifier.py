@@ -518,6 +518,11 @@ def _merge_verified_findings(current: Finding, incoming: Finding) -> Finding:
         if term not in merged_vague:
             merged_vague.append(term)
 
+    history_quotes, history_spans = _dedupe_excerpt_pairs(
+        list(zip(current.history_quotes, current.history_spans))
+        + list(zip(incoming.history_quotes, incoming.history_spans))
+    )
+
     return Finding(
         key=current.key,
         category=current.category,
@@ -529,6 +534,8 @@ def _merge_verified_findings(current: Finding, incoming: Finding) -> Finding:
         vague_terms=merged_vague,
         additional_quotes=additional_quotes,
         additional_spans=additional_spans,
+        history_quotes=history_quotes,
+        history_spans=history_spans,
     )
 
 
@@ -695,6 +702,121 @@ _SCALAR_KEYS: frozenset[str] = frozenset(
 )
 
 CONFLICT_PREFIX = "Conflict requires review:"
+
+# Generic, domain-agnostic rules for resolving an already-conflicted (Unclear) finding.
+_CONFLICT_HEDGE_RE = re.compile(
+    r"\b(?:"
+    r"maybe|probably|perhaps|possibly|might|unsure|tentatively|temporarily|tbd|"
+    r"not\s+sure|for\s+now|to\s+be\s+decided|still\s+deciding|we['’]?ll\s+see"
+    r")\b",
+    re.IGNORECASE,
+)
+
+# Clauses that narrow a statement to only a sub-part of a composite key (e.g.,
+# "For payments, we only need ...", "Regarding alerts, only ... is required", "partially").
+_CONFLICT_PARTIAL_SCOPE_RE = re.compile(
+    r"(?:^|[.!?;]\s*)(?:(?:for|regarding|concerning|about|as\s+for)\s+(?:the\s+)?[a-z0-9-]+(?:\s+[a-z0-9-]+){0,3}\s*,|"
+    r"on\s+the\s+[a-z0-9-]+(?:\s+[a-z0-9-]+){0,2}\s+side\s*,)|"
+    r"\b(?:partially|part\s+of\s+the|for\s+(?:that|this)\s+part|just\s+for\s+(?:the\s+)?[a-z0-9-]+)\b",
+    re.IGNORECASE,
+)
+
+_CONFLICT_RESOLVE_PATTERNS: tuple[re.Pattern[str], ...] = (
+    re.compile(r"\bwe\s+only\s+(?:need|want|require)\s+([^.!?\n]+)", re.IGNORECASE),
+    re.compile(
+        r"\bthe\s+final\s+(?:requirement|requirements|scope|decision|rule|rules|spec|specification)\s+(?:is|are)\s*:?\s*([^.!?\n]+)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bfinal\s+(?:requirement|requirements|scope|decision)\s*:\s*([^.!?\n]+)",
+        re.IGNORECASE,
+    ),
+    re.compile(
+        r"\bonly\s+([^.!?\n]{2,160}?)\s+(?:is|are)\s+(?:required|needed)\b",
+        re.IGNORECASE,
+    ),
+    re.compile(r"\b(?:only|solely)\s+require(?:s|d)?\s+([^.!?\n]+)", re.IGNORECASE),
+)
+
+_REMOVAL_BOILERPLATE_RE = re.compile(r"\bremove(?:d|s|ing)?\b", re.IGNORECASE)
+
+
+def _dedupe_excerpt_pairs(
+    pairs: list[tuple[str, Span]],
+) -> tuple[list[str], list[Span]]:
+    quotes: list[str] = []
+    spans: list[Span] = []
+    seen_spans: set[tuple[int, int, int]] = set()
+    seen_doc_quotes: set[tuple[int, str]] = set()
+    for quote, span in pairs:
+        span_key = (span.doc, span.start, span.end)
+        doc_quote = (span.doc, quote)
+        if span_key in seen_spans or doc_quote in seen_doc_quotes:
+            continue
+        seen_spans.add(span_key)
+        seen_doc_quotes.add(doc_quote)
+        quotes.append(quote)
+        spans.append(span)
+    return quotes, spans
+
+
+def _extract_conflict_resolution(finding: Finding) -> str | None:
+    """Return the restated final requirement if `finding`'s verified quote explicitly resolves a conflict."""
+    if finding.status != "Confirmed" or finding.span is None or not finding.source_quote:
+        return None
+    quotes = [q for q in [finding.source_quote, *finding.additional_quotes] if q]
+    if not quotes:
+        return None
+    if any(_CONFLICT_HEDGE_RE.search(q) for q in quotes):
+        return None
+    if any(_CONFLICT_PARTIAL_SCOPE_RE.search(q) for q in quotes):
+        return None
+
+    for quote in quotes:
+        for pattern in _CONFLICT_RESOLVE_PATTERNS:
+            match = pattern.search(quote)
+            if match is None:
+                continue
+            restatement = match.group(1).strip(" \t\r\n.,;:")
+            if restatement and has_meaningful_content(restatement):
+                return restatement
+    return None
+
+
+def _resolve_conflict_finding(
+    baseline: Finding, incoming: Finding, restatement: str
+) -> Finding:
+    """Transition a conflict-flagged Unclear finding to Confirmed, demoting earlier excerpts to history."""
+    prior_pairs: list[tuple[str, Span]] = list(
+        zip(baseline.history_quotes, baseline.history_spans)
+    )
+    if baseline.source_quote is not None and baseline.span is not None:
+        prior_pairs.append((baseline.source_quote, baseline.span))
+    prior_pairs.extend(zip(baseline.additional_quotes, baseline.additional_spans))
+    history_quotes, history_spans = _dedupe_excerpt_pairs(prior_pairs)
+
+    raw_val = (incoming.value or "").strip()
+    use_model_val = (
+        bool(raw_val)
+        and not _REPLACEMENT_CUE_RE.search(raw_val)
+        and not _REMOVAL_BOILERPLATE_RE.search(raw_val)
+    )
+    active_value = raw_val if use_model_val else restatement
+
+    return Finding(
+        key=incoming.key,
+        category=baseline.category,
+        label=baseline.label,
+        value=active_value,
+        status="Confirmed",
+        source_quote=incoming.source_quote,
+        span=incoming.span,
+        vague_terms=list(incoming.vague_terms),
+        additional_quotes=list(incoming.additional_quotes),
+        additional_spans=list(incoming.additional_spans),
+        history_quotes=history_quotes,
+        history_spans=history_spans,
+    )
 
 _NEGATION_TARGET_RE = re.compile(
     r"\b(?:"
@@ -967,6 +1089,33 @@ def reverify_previous_claims(
             )
             _record_verified(_verify_prior_claim_against_docs(extra_claim, extra_doc, prior_docs))
 
+        if prior.history_quotes and prior.key in findings_by_key:
+            verified_hist: list[tuple[str, Span]] = []
+            for hist_quote, hist_doc in zip(prior.history_quotes, prior.history_docs):
+                if 0 <= hist_doc < len(prior_docs):
+                    matched = match_quote(hist_quote, prior_docs[hist_doc])
+                    if matched is not None:
+                        py_start, py_end = matched
+                        exact_hist = prior_docs[hist_doc][py_start:py_end]
+                        verified_hist.append(
+                            (
+                                exact_hist,
+                                Span(
+                                    doc=hist_doc,
+                                    start=py_index_to_utf16(prior_docs[hist_doc], py_start),
+                                    end=py_index_to_utf16(prior_docs[hist_doc], py_end),
+                                ),
+                            )
+                        )
+            if verified_hist:
+                cur = findings_by_key[prior.key]
+                hq, hs = _dedupe_excerpt_pairs(
+                    list(zip(cur.history_quotes, cur.history_spans)) + verified_hist
+                )
+                findings_by_key[prior.key] = cur.model_copy(
+                    update={"history_quotes": hq, "history_spans": hs}
+                )
+
     return _order_and_fill_checklist(findings_by_key, key_order, project_type)
 
 
@@ -1022,6 +1171,17 @@ def verify_re_review(
             # Nothing verified exists yet for this key: take the new finding.
             updated = new_finding
             kind = "resolved" if new_finding.status == "Confirmed" else "changed"
+        elif _is_conflict_flagged(baseline) and before_status == "Unclear":
+            # Conflict-flagged Unclear finding: resolve ONLY on an explicit, unhedged,
+            # full restatement of the final requirement; otherwise stay Unclear.
+            restatement = _extract_conflict_resolution(new_finding)
+            if restatement is not None:
+                updated = _resolve_conflict_finding(baseline, new_finding, restatement)
+                kind = "changed"
+            else:
+                updated = _merge_verified_findings(baseline, new_finding)
+            if updated == baseline:
+                updated = None
         elif _is_scalar_key(key):
             # Scalar keys: a newer verified value replaces the old one (Changed, old -> new).
             if new_finding.status == "Confirmed":
@@ -1033,9 +1193,7 @@ def verify_re_review(
                 updated = new_finding  # Unclear replacing Unclear
         else:
             # Every other key is append-only: earlier verified excerpts are never deleted.
-            if _is_conflict_flagged(baseline):
-                updated = _merge_verified_findings(baseline, new_finding)
-            elif before_status == "Unclear" and new_finding.status == "Confirmed":
+            if before_status == "Unclear" and new_finding.status == "Confirmed":
                 updated, kind = _append_prior_evidence(new_finding, baseline), "resolved"
             elif before_status == "Unclear":
                 if _norm_value(before_value) != _norm_value(new_finding.value):

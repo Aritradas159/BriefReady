@@ -80,6 +80,18 @@ function isValidFinding(val: unknown, docCount: number): boolean {
   ) {
     return false;
   }
+  if (
+    f.history_quotes !== undefined &&
+    (!Array.isArray(f.history_quotes) || !f.history_quotes.every((q) => typeof q === "string"))
+  ) {
+    return false;
+  }
+  if (
+    f.history_spans !== undefined &&
+    (!Array.isArray(f.history_spans) || !f.history_spans.every((s) => isValidSpan(s, docCount)))
+  ) {
+    return false;
+  }
   return true;
 }
 

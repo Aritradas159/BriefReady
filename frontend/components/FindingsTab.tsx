@@ -148,6 +148,29 @@ export default function FindingsTab({
                               </blockquote>
                             );
                           })}
+                          {f.history_quotes && f.history_quotes.length > 0 && (
+                            <div className="space-y-1 pt-1">
+                              <div className="text-[11px] font-medium text-ink-3">
+                                Earlier history (superseded)
+                              </div>
+                              {f.history_quotes.map((quote, idx) => {
+                                const histSpan = f.history_spans?.[idx];
+                                return (
+                                  <blockquote
+                                    key={`hist-${idx}`}
+                                    className="rounded-md border border-dashed border-line bg-canvas px-2.5 py-1 font-mono text-[11px] leading-5 text-ink-3"
+                                  >
+                                    {histSpan && (
+                                      <span className="mr-1.5 font-sans text-[10px] font-medium text-ink-3">
+                                        [{docLabel(histSpan.doc)}]
+                                      </span>
+                                    )}
+                                    “{quote}”
+                                  </blockquote>
+                                );
+                              })}
+                            </div>
+                          )}
                         </div>
                       ) : (
                         <p className="mt-2 text-xs text-ink-3">No source quote in the client text.</p>
