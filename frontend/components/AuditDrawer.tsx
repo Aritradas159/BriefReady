@@ -5,6 +5,7 @@ import { ArrowRight, FlaskConical, Loader2, X } from "lucide-react";
 import StatusBadge from "./StatusBadge";
 import { cn } from "@/lib/cn";
 import { ERROR_COPY, type ApiError } from "@/lib/api";
+import { decodeDisplayText } from "@/lib/format";
 import type { Audit, AuditEntry } from "@/lib/types";
 import { GATE_TEST_KEY } from "@/lib/types";
 
@@ -38,7 +39,7 @@ function EntryRow({ entry }: { entry: AuditEntry }) {
   return (
     <li className={cn("rounded-lg border bg-surface p-3", gate ? "border-ink/60" : "border-line")}>
       <div className="flex flex-wrap items-center gap-2">
-        <span className="text-sm font-medium">{entry.raw.label}</span>
+        <span className="text-sm font-medium">{decodeDisplayText(entry.raw.label)}</span>
         <span className="font-mono text-[11px] text-ink-3">{entry.raw.key}</span>
         {gate && (
           <span className="inline-flex items-center gap-1 rounded bg-ink px-1.5 py-0.5 text-[11px] font-medium text-white">

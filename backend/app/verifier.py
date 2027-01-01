@@ -557,10 +557,18 @@ def _dedupe_findings(
                 and res.finding.status in ("Confirmed", "Unclear")
                 and res.quote_matched
             ):
-                findings_by_key[key] = _merge_verified_findings(current, res.finding)
-                vague_downgraded_by_key[key] = (
-                    vague_downgraded_by_key[key] and res.vague_downgrade
-                )
+                if (
+                    _is_scalar_key(key)
+                    and current.status == "Confirmed"
+                    and _norm_value(current.value) != _norm_value(res.finding.value)
+                ):
+                    findings_by_key[key] = _flag_conflict_finding(current, res.finding)
+                    vague_downgraded_by_key[key] = False
+                else:
+                    findings_by_key[key] = _merge_verified_findings(current, res.finding)
+                    vague_downgraded_by_key[key] = (
+                        vague_downgraded_by_key[key] and res.vague_downgrade
+                    )
 
     return findings_by_key, key_order, vague_downgraded_by_key
 
@@ -689,8 +697,10 @@ _SCALAR_KEYS: frozenset[str] = frozenset(
 CONFLICT_PREFIX = "Conflict requires review:"
 
 _NEGATION_TARGET_RE = re.compile(
-    r"\b(?:no|without|never|disallow(?:ed|ing)?|prohibit(?:ed|ing)?|exclude(?:d|ing)?)\s+"
-    r"(?:any\s+)?([a-z][a-z0-9-]*(?:\s+[a-z][a-z0-9-]*)?)",
+    r"\b(?:"
+    r"no|without|never|avoid(?:ing)?|disallow(?:ed|ing)?|prohibit(?:ed|ing)?|exclude(?:d|ing)?|"
+    r"(?:do\s+not|don['’]t|must\s+not|cannot|can['’]t)\s+(?:use|include|support|allow|require|have)"
+    r")\s+(?:any\s+)?([a-z][a-z0-9-]*(?:\s+[a-z][a-z0-9-]*)?)",
     re.IGNORECASE,
 )
 
@@ -713,14 +723,18 @@ _NON_PROHIBITIVE_NEGATION_STARTERS: frozenset[str] = frozenset(
 )
 
 _PAGE_LOAD_TIME_RE = re.compile(
-    r"\b(?:load|loads|loading|render|renders)\b[^.\n]{0,45}?"
-    r"\b(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|secs|seconds?)\b",
+    r"(?:\b(?:load|loads|loading|render|renders)\b[^.\n]{0,45}?"
+    r"\b(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|secs|seconds?)\b)|"
+    r"(?:\b(\d+(?:\.\d+)?)\s*-?\s*(ms|milliseconds?|s|sec|secs|seconds?)\b[^.\n]{0,25}?"
+    r"\b(?:page\s+)?(?:load|loads|loading|render|renders)\b)",
     re.IGNORECASE,
 )
 
 _API_RESPONSE_TIME_RE = re.compile(
-    r"\b(?:api|endpoint|server|response|responses|latency)\b[^.\n]{0,45}?"
-    r"\b(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|secs|seconds?)\b",
+    r"(?:\b(?:api|endpoint|server|response|responses|latency)\b[^.\n]{0,45}?"
+    r"\b(\d+(?:\.\d+)?)\s*(ms|milliseconds?|s|sec|secs|seconds?)\b)|"
+    r"(?:\b(\d+(?:\.\d+)?)\s*-?\s*(ms|milliseconds?|s|sec|secs|seconds?)\b[^.\n]{0,25}?"
+    r"\b(?:api|endpoint|server|response|responses|latency)\b)",
     re.IGNORECASE,
 )
 
@@ -792,8 +806,12 @@ def _extract_perf_thresholds_ms(text: str) -> dict[str, set[float]]:
         ("api_response", _API_RESPONSE_TIME_RE),
     ):
         for match in pattern.finditer(text):
-            num = float(match.group(1))
-            unit = match.group(2).lower()
+            raw_num = match.group(1) or match.group(3)
+            raw_unit = match.group(2) or match.group(4)
+            if not raw_num or not raw_unit:
+                continue
+            num = float(raw_num)
+            unit = raw_unit.lower()
             buckets[bucket_name].add(num if unit.startswith("m") else num * 1000.0)
     return buckets
 

@@ -139,7 +139,7 @@ export function briefMarkdown(result: ResultState, edits: Record<string, string>
       const label = decodeDisplayText(f.label);
       if (f.status === "Confirmed") {
         const value = edit !== undefined ? edit : decodeDisplayText(f.value ?? "");
-        lines.push(`- **${label}** (Confirmed): ${value}${edit ? " _(Edited by you)_" : ""}`);
+        lines.push(`- **${label}** (Confirmed): ${value}${edit !== undefined ? " _(Edited by you)_" : ""}`);
         if (f.source_quote) {
           const where = f.span ? ` (${docLabel(f.span.doc)})` : "";
           lines.push(`  - Source${where}: "${f.source_quote}"`);
@@ -165,7 +165,7 @@ export function briefMarkdown(result: ResultState, edits: Record<string, string>
   if (result.questions.length > 0) {
     lines.push("## Open Questions");
     lines.push("");
-    result.questions.forEach((q, i) =>
+    sortQuestions(result.questions).forEach((q, i) =>
       lines.push(`${i + 1}. [${q.priority}] ${decodeDisplayText(q.text)}`),
     );
     lines.push("");

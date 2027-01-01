@@ -150,3 +150,31 @@ test("briefMarkdown includes additional verified source excerpts when present", 
     /Additional source \(Original request\): "We want customers to see our services and contact us easily\."/,
   );
 });
+
+test("briefMarkdown orders High priority questions before Medium to match UI and Print/PDF", () => {
+  const result: ResultState = {
+    projectType: "website",
+    documents: ["Need a website"],
+    findings: [],
+    questions: [
+      { key: "content_owner", text: "Who provides copy?", priority: "Medium" },
+      { key: "budget", text: "What is your budget?", priority: "High" },
+    ],
+    audit: {
+      total_claims: 0,
+      quotes_matched: 0,
+      quotes_unmatched: 0,
+      vague_downgrades: 0,
+      unverified_downgrades: 0,
+      entries: [],
+    },
+    cached: false,
+    changes: [],
+    lastRun: "analyze",
+  };
+
+  const md = briefMarkdown(result, {});
+  const highPos = md.indexOf("1. [High] What is your budget?");
+  const medPos = md.indexOf("2. [Medium] Who provides copy?");
+  assert.ok(highPos > -1 && medPos > highPos);
+});

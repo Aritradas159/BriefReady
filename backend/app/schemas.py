@@ -97,7 +97,7 @@ class PriorClaim(StrictModel):
     value: str | None = Field(..., max_length=MAX_PRIOR_VALUE_CHARS)
     status: ClaimStatus
     source_quote: str | None = Field(..., max_length=MAX_PRIOR_EXCERPT_CHARS)
-    doc: int | None
+    doc: int | None = Field(..., ge=0)
     additional_quotes: list[str] = Field(default_factory=list, max_length=MAX_PRIOR_EXCERPTS)
     additional_docs: list[int] = Field(default_factory=list, max_length=MAX_PRIOR_EXCERPTS)
 
@@ -105,6 +105,9 @@ class PriorClaim(StrictModel):
     def _validate_additional_evidence(self) -> "PriorClaim":
         if len(self.additional_quotes) != len(self.additional_docs):
             raise ValueError("additional_quotes and additional_docs must have the same length.")
+        for d in self.additional_docs:
+            if d < 0:
+                raise ValueError("Each additional_doc must be >= 0.")
         for q in self.additional_quotes:
             if len(q) > MAX_PRIOR_EXCERPT_CHARS:
                 raise ValueError(
