@@ -1,130 +1,118 @@
 # BriefReady
 
-**Turn one pasted vague client request into a source-grounded project brief.** Every requirement is deterministically verified against the client's exact words and labelled **Confirmed**, **Unclear**, or **Missing**—never silently assumed.
+**Source-Grounded Project Brief Review Workspace** — *MeetAndHack 2026–27 Final Round (Team Codexa)*
 
-- **Live Frontend (Vercel):** `<TBD — fill in after Vercel deploy>`
-- **Live Backend API (Railway):** `<TBD — fill in after Railway deploy>`
-- **Health Check:** `<RAILWAY_URL>/api/health`
-
----
-
-## 1. Architecture & Deterministic Verification Gate
-
-BriefReady separates **LLM extraction** from **pure-Python verification**. No claim reaches the user as `Confirmed` unless the deterministic verifier proves its `source_quote` exists verbatim in the client's text.
-
-```text
-  Client Request (<= 6,000 chars)
-                |
-                v
-  +-------------------------------------+
-  | Groq Structured Output (JSON Schema)|  <untrusted_client_request>
-  | openai/gpt-oss-120b -> 20b on 429   |  strict: true, reasoning_effort: low
-  +-------------------------------------+
-                |  raw LLMOutput (untrusted)
-                v
-  +-------------------------------------------------------------+
-  | Pure-Python Verification Gate (backend/app/verifier.py)     |
-  | 1. Quote match (case/whitespace/smart-quote) -> UTF-16 span |
-  | 2. Unmatched/missing quote -> downgrade to Missing (null)   |
-  | 3. Vague-only Confirmed quote -> downgrade to Unclear       |
-  | 4. _scan_uncovered_vague_terms -> flag any missed vague word|
-  | 5. Fill absent checklist keys as Missing + reconcile Qs     |
-  +-------------------------------------------------------------+
-                |
-                v
-  Verified Findings + Source Spans + Questions + Verifier Audit
-```
-
-**How `verifier.py` prevents silent assumptions:**
-- **Quote grounding & UTF-16 spans:** Every `Confirmed` or `Unclear` claim must match a verbatim substring (ignoring case, whitespace, and smart quotes) and receives exact UTF-16 code-unit offsets (`Span(doc, start, end)`) for JavaScript string slicing, including multi-byte emoji.
-- **Unverified downgrades:** Claims whose quote is missing or unfound are downgraded to `Missing` (`value=null`). Unverified non-checklist keys invented by the model are dropped from `findings` and `questions` while still logged in `audit`.
-- **Vague-term scanning (`_scan_uncovered_vague_terms`):** Deterministically scans the client text for 12 whole-word vague terms (`modern`, `simple`, `ASAP`, `fast`, `quickly`, `quick`, `clean`, `tight`, `user-friendly`, `soon`, `affordable`, `scalable`). Any `Confirmed` quote containing only vague/filler words is downgraded to `Unclear`, and any vague term missed by the model is surfaced as an `Unclear` finding automatically.
-- **Built-in "Test the gate" (`gate_test=true`):** Injects one synthetic ungrounded `Confirmed` claim before verification and displays its rejection inside the Verifier Audit drawer (never in `findings`).
-- **Honest limitation:** A matched quote proves the exact words exist in the client's message and prevents fabricated facts, while the human reviewer still verifies semantic meaning and intent.
-- **Known limitation:** when a reply replaces part of a multi-item requirement, BriefReady keeps both excerpts, marks it Unclear and asks for confirmation rather than guessing what to delete. Conflicts resolve only when the client explicitly restates the final requirement. A restatement such as 'we only need X' is treated as the complete requirement, so check the Changed history. Benchmarks were measured before later fixes.
+> **LLM proposes. Deterministic Python verifies.**
+> Turns one vague client request into a structured project brief where every requirement is **Confirmed**, **Unclear**, or **Missing**—anchored to verbatim spans from the source text.
 
 ---
 
-## 2. Three Named Improvements Delivered (Final Round)
+## Live Links
 
-1. **Client-Reply Re-Review Loop (`POST /api/re-review`)**
-   - Supports pasting up to 5 follow-up client replies (`documents[2..6]`).
-   - Treats client-submitted `previous` claims as untrusted and re-verifies them against earlier documents; new claims must quote the newest reply verbatim; unverified claims never overwrite verified ones.
-   - Tracks `resolved` and `changed` transitions (`old -> new`) per reply and preserves any superseded manual edits as a visible `"Your earlier edit"` note.
-2. **Audience-Ready Export Kit & Scope Templates**
-   - Dedicated required checklists for **Website**, **Web App**, and **Automation** across all 5 categories (`deliverable`, `feature`, `constraint`, `date`, `responsibility`).
-   - Clarifying questions formatted for **WhatsApp** or **Email** (sorted High → Medium), **Copy Markdown**, **Copy Questions**, and **Print / PDF** (renders the full brief from any active tab).
-3. **Hallucination Regression & 10-Case Unseen-Request Evaluation Suite**
-   - 68 backend tests (`backend/tests/`), 13 frontend unit tests (`frontend/lib/*.test.ts`), 11/11 Playwright E2E suite (`scripts/e2e_test.py`), and a frozen 10-case unseen evaluation benchmark (`backend/tests/eval_suite.py`) surfaced in-app via the **Benchmarks** modal.
+| Resource | URL |
+| --- | --- |
+| **Live Web App (Vercel)** | https://briefready-codexa.vercel.app/ |
+| **Backend API Health (Railway)** | https://briefready-production-85779167.up.railway.app/api/health |
+| **Final Pitch Deck (PDF)** | https://drive.google.com/file/d/1CGd33uRUwrSGmiBAChysav-_QSHwtVY5/view |
+| **GitHub Repository** | https://github.com/Aritradas159/BriefReady |
 
 ---
 
-## 3. Raw Evaluation Results (10 Unseen Requests)
+## The Problem
 
-Run live (`cached=False`) on `2026-12-31T08:10:29Z` against `openai/gpt-oss-120b` (10/10 succeeded, 0 failed; cases and expected labels frozen and committed in `139c887` before the first live run). Full per-case breakdown: [`EVALUATION.md`](EVALUATION.md).
+Standard LLM wrappers turn vague client messages (e.g., *"Build a modern website quickly"*) into invented scope—fabricating page counts, budgets, and deadlines and presenting them as fact.
 
-| Metric | Raw Count | Rate / Value |
+**BriefReady** refuses to invent scope:
+- Anchors every **Confirmed** detail to an exact verbatim quote in the client's text.
+- Flags ambiguous phrasing (e.g., *"modern"*, *"quickly"*, *"scalable"*) as **Unclear**.
+- Marks unstated essentials (budget, features, ownership) as **Missing / To be confirmed** and generates ready-to-send client follow-up questions.
+
+---
+
+## Key Features
+
+- **Two-Way Source Highlighting:** Click any finding or inline highlight to jump to its exact match. UTF-16 span indexing keeps emojis and smart quotes aligned.
+- **4 One-Click Judge Presets:** `Official Anchor`, `Salon Booking`, `SaaS / Automation`, and `Clean Control`.
+- **Verifier Audit + "Test the gate":** Inspect matched, unmatched, and downgraded quotes—or inject a fabricated claim live and watch deterministic Python reject it.
+- **Client-Reply Re-Review Loop (`/api/re-review`):** Paste up to 5 follow-up client replies to resolve open gaps with deterministic conflict resolution, history excerpts, and preserved manual edits (*"Your earlier edit"*).
+- **Project-Specific Checklists & Export Kit:**
+  - Tailored checklists for **Website** (6 checks), **Web App** (7 checks), and **Automation** (7 checks).
+  - **WhatsApp / Email** question formatter toggle, one-click **Copy Markdown**, and clean white **Print / PDF** (`@media print`) from any tab.
+- **Accessible 4-Theme Light/Dark UI:** Midnight Violet, Executive Blue, Emerald Professional, and Warm Minimal—each with persistent Light and Dark modes, contrast `>= 4.5:1` across all 8 combinations, keyboard navigation, modal focus traps, and non-color-only status badges.
+
+---
+
+## Architecture & Verification Gate
+
+1. **Next.js UI (Vercel):** App Router, TypeScript, Tailwind CSS. Local browser drafts only (`No server DB • Local draft`).
+2. **FastAPI + Prompt Isolation (Railway):** Pydantic validation, `<untrusted_client_request>` and `<untrusted_prior_claims>` prompt isolation, 6,000-character cap, and per-IP + global sliding-window rate limits (`TRUST_PROXY_HEADERS` gated).
+3. **Groq Strict JSON:** JSON Schema on `openai/gpt-oss-120b` with automatic `429` fallback to `openai/gpt-oss-20b`.
+4. **Deterministic Python Gate (`backend/verifier.py`):**
+   - **Rule 1 — No Verified Quote:** Any `Confirmed` claim with a missing or unmatched quote is downgraded to `Missing / To be confirmed`.
+   - **Rule 2 — Vague-Only Quote:** A quote with no concrete content beyond vague terms cannot confirm and is downgraded to `Unclear` (fallback scanner covers 12 vague terms).
+
+*Honest caveat: a verified quote proves the exact words exist in the source; the human still confirms business intent.*
+
+---
+
+## Live Evaluation (10 Unseen Requests)
+
+Evaluated live (`cached=False`) on `openai/gpt-oss-120b` on 31 Dec 2026 across 7 messy requests + 3 clean controls (cases frozen at commit `139c887`; full details in `EVALUATION.md` and the in-app **Benchmarks** modal).
+
+| Metric | Raw Count | Result |
 | --- | --- | --- |
-| Quote-Citation Match Rate | 41 / 45 | 91.1% |
-| Unsupported Confirmations Caught (Verifier) | 4 | vague downgrades: 0 |
-| Surviving Unverified Confirmations | 0 | must be 0 |
-| Vague-Term Detection Recall | 23 / 23 | 100.0% |
-| Control-Request Over-Flag Rate (3 clean controls) | 2 / 20 | 10.0% |
-| Average Latency per Request | — | 1694 ms |
+| Cases completed | 10 / 10 | **0 failed** |
+| Quote-citation match rate | 41 / 45 | **91.1%** |
+| Unsupported confirmations caught / surviving | 4 caught | **0 surviving** |
+| Vague-term detection recall | 23 / 23 | **100.0%** |
+| Control over-flag rate (Website 0/6, Web App 2/7, Automation 0/7) | 2 / 20 | **10.0%** |
+| Average latency per request | 10 runs | **1,694 ms** |
 
 ---
 
-## 4. User Testing & Feedback Log
+## Automated Verification
 
-| Tester | Role / Context | Scenario Tested | Friction / Feedback Noted | UX Fix Applied |
-| --- | --- | --- | --- | --- |
-| | | | | |
-| | | | | |
-| | | | | |
+| Suite | Result | Details |
+| --- | --- | --- |
+| Backend `pytest` | **68 / 68 passed** | Verifier rules, conflict resolution, API bounds, rate limits |
+| Frontend unit tests | **15 / 15 passed** | `format.test.ts`, `prior.test.ts`, `storage.test.ts`, `theme.test.ts` |
+| Frontend ESLint & Next.js build | **PASS** | `0` ESLint errors, `0` build errors |
+| Playwright E2E (`scripts/e2e_test.py`) | **11 / 11 passed** | `0` console errors, `0` page errors |
 
 ---
 
-## 5. Local Setup & Verification Commands
+## Testing & Iteration Log
 
-### Backend (`backend/`, Python 3.12+ pinned via `.python-version`)
+| Tester | Scenario Tested | Feedback Spotted | Fix Shipped |
+| --- | --- | --- | --- |
+| **Vaishnavi (team)** | Salon Booking preset, Brief & Checklist tab, and Print/PDF export | Checked whether gaps stayed separate from confirmed facts in exports | Verified `"To be confirmed"` markers, checklist coverage, and clean white Print/PDF |
+| **Aritra (team)** | Formatted Markdown client replies and Verifier Audit gate | Caught `0/6` quote-match failure on formatted replies; tested fabricated-claim rejection | Fixed formatted-reply quote matching (`f78cca9`); verified `"Test the gate"` downgrades deterministically |
+
+---
+
+## Local Development
+
+### Backend
 ```bash
 cd backend
-cp .env.example .env          # add your GROQ_API_KEY
 pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+# Set GROQ_API_KEY in your environment or a local .env file (never commit .env)
+uvicorn main:app --reload --port 8000
 ```
 
-### Frontend (`frontend/`, Node.js 20+)
+### Frontend
 ```bash
 cd frontend
-cp .env.example .env.local    # NEXT_PUBLIC_API_URL=http://localhost:8000
 npm install
+# Set NEXT_PUBLIC_API_URL=http://localhost:8000 in .env.local
 npm run dev
 ```
 
-### Verification Commands
-```bash
-# 1. Backend unit & API tests (no Groq calls)
-cd backend && python -m pytest -v
-
-# 2. Live 10-case unseen evaluation suite (~30s spacing; writes EVALUATION.md & frontend/lib/eval_results.json)
-cd backend && python -m tests.eval_suite
-
-# 3. Frontend lint & production build
-cd frontend && npm run lint && npm run build
-
-# 4. End-to-end Playwright suite (starts backend + production frontend automatically; requires built frontend & Playwright Chromium)
-python scripts/e2e_test.py
-```
-
 ---
 
-## 6. Submission Integrity & Disclosures
+## Team Codexa — Contributions & Disclosures
 
-- **Open-Source Stack:** FastAPI, Pydantic v2, Uvicorn, HTTPX, pytest (backend); Next.js App Router, React, TypeScript, Tailwind CSS, lucide-react (frontend). No database and no paid/third-party integrations beyond free Groq and Railway/Vercel hosting.
-- **Model & API Usage:** Groq Chat Completions API with `openai/gpt-oss-120b` (`strict: true` JSON Schema, `reasoning_effort: low`, `max_completion_tokens: 2500`) and automatic single fallback to `openai/gpt-oss-20b` on HTTP 429.
-- **AI Coding Assistance Disclosure:** AI coding assistants were used during implementation, auditing, and test generation; all architecture decisions, verification invariants, live Groq evaluation runs, and final code reviews were directed and verified by the author.
-- **Privacy & Storage:** The backend is stateless and never logs or stores client text or API keys. On the frontend, drafts and the latest session state are kept locally in browser `localStorage` (`briefready:v1`) until the user clicks **Reset**.
-- **Individual Contributions:**
-  - **Aritra Das:** Complete full-stack engineering for the final round (FastAPI backend, pure-Python verification gate, Groq structured-output integration, Next.js frontend, security audit hardening, 10-case unseen evaluation suite, and Playwright E2E suite).
-  - **Vaishnavi Sriram:** `<Placeholder — Round 1 contribution>`
+- **Aritra Das:** Backend, verification engine, integration, evals & deployment
+- **Vaishnavi Sriram:** Frontend UI, pitch deck (PPT/PDF) & Round 1 proposal
+
+**Disclosures:** Uses Groq API (`openai/gpt-oss-120b` with `openai/gpt-oss-20b` fallback) and an open-source stack (Next.js, TypeScript, Tailwind CSS, FastAPI, Pydantic). AI coding assistance was used during development. Zero third-party SaaS integrations; no server-side database or storage of client text.
