@@ -3,8 +3,7 @@
 **Source-Grounded Project Brief Review Workspace** — *MeetAndHack 2026–27 Final Round · Team Codexa*
 
 > **LLM proposes. Deterministic Python verifies.**
-
-BriefReady transforms vague client requests into structured, evidence-backed project briefs. Every requirement is classified as **Confirmed**, **Unclear**, or **Missing**, with confirmed claims anchored to verbatim spans from the original source text.
+> BriefReady transforms vague client requests into structured, evidence-backed project briefs. Every requirement is classified as **Confirmed**, **Unclear**, or **Missing**, with confirmed claims anchored to verbatim spans from the original source text.
 
 <p align="center">
   <a href="https://briefready-codexa.vercel.app/">
@@ -25,30 +24,19 @@ BriefReady transforms vague client requests into structured, evidence-backed pro
 | Resource | URL |
 | --- | --- |
 | **Live Web App** | [briefready-codexa.vercel.app](https://briefready-codexa.vercel.app/) |
-| **Backend API Health** | [Railway API](https://briefready-production-85779167.up.railway.app/api/health) |
+| **Backend API Health** | [Railway API Health](https://briefready-production-85779167.up.railway.app/api/health) |
 | **Final Pitch Deck** | [View PDF](https://drive.google.com/file/d/1CGd33uRUwrSGmiBAChysav-_QSHwtVY5/view) |
 | **GitHub Repository** | [Aritradas159/BriefReady](https://github.com/Aritradas159/BriefReady) |
-
-## Product Preview
-
-<p align="center">
-  <img src="docs/assets/briefready-overview.png" alt="BriefReady workspace showing client messages, vague requirements, and evidence-backed findings" width="100%">
-</p>
-
-*BriefReady's split-pane workspace: original client messages and follow-up replies on the left, with structured findings and evidence on the right.*
 
 ---
 
 ## The Problem
 
-Client requirements rarely arrive as complete specifications.
-
-They arrive through emails, WhatsApp messages, informal conversations, and successive revisions. Important details are missing, vague language creates uncertainty, and new instructions can contradict earlier decisions.
+Client requirements rarely arrive as complete specifications. They arrive through emails, WhatsApp messages, informal conversations, and successive revisions. Important details are missing, vague language creates uncertainty, and new instructions can contradict earlier decisions.
 
 Standard LLM wrappers can turn vague messages such as *"Build a modern website quickly"* into fabricated scope—making up page counts, budgets, deadlines, or technical requirements and presenting them as facts.
 
-**BriefReady refuses to invent scope.**
-
+**BriefReady refuses to invent scope:**
 - Anchors every **Confirmed** detail to an exact, verbatim quote in the client's text.
 - Flags ambiguous phrasing such as *"modern"*, *"quickly"*, and *"scalable"* as **Unclear**.
 - Marks unstated essentials such as budget, features, deadlines, and ownership as **Missing / To be confirmed**.
@@ -60,37 +48,30 @@ Standard LLM wrappers can turn vague messages such as *"Build a modern website q
 ## Key Features
 
 ### 1. Evidence-Backed Requirement Extraction
-
-Every extracted requirement is associated with source evidence. Claims without verified supporting quotes cannot remain Confirmed.
+Every extracted requirement is associated with source evidence. Claims without verified supporting quotes cannot remain **Confirmed**.
 
 ### 2. Three-State Verification
 
 | Status | Meaning |
 | --- | --- |
-| <span style="color:green">Confirmed</span> | Supported by verified source evidence |
-| <span style="color:orange">Unclear</span> | Ambiguous, vague, or conflicting information |
-| <span style="color:red">Missing</span> | Information not supplied by the client |
+| 🟢 **Confirmed** | Supported by verified source evidence |
+| 🟡 **Unclear** | Ambiguous, vague, or conflicting information |
+| 🔴 **Missing** | Information not supplied by the client |
 
 ### 3. Two-Way Source Highlighting
-
 Click any finding or inline highlight to jump to its exact source match. UTF-16 span indexing keeps emojis, smart quotes, and other Unicode characters aligned.
 
 ### 4. Four One-Click Judge Presets
-
 - `Official Anchor`
 - `Salon Booking`
 - `SaaS / Automation`
 - `Clean Control`
 
 ### 5. Verifier Audit and "Test the Gate"
-
 Inspect matched, unmatched, and downgraded quotes. Inject a fabricated claim during the demonstration and observe the deterministic Python verifier reject unsupported confirmation.
 
 ### 6. Client-Reply Re-Review Loop
-
-The `/api/re-review` workflow supports up to five follow-up client replies.
-
-It can:
+The `/api/re-review` workflow supports up to five follow-up client replies. It can:
 - Resolve previously missing information.
 - Incorporate additional requirements.
 - Detect contradictory instructions.
@@ -100,25 +81,22 @@ It can:
 - Preserve manual edits marked as *"Your earlier edit"*.
 
 ### 7. Project-Specific Checklists and Export Kit
-
-- Website checklist: 6 checks.
-- Web App checklist: 7 checks.
-- Automation checklist: 7 checks.
-- WhatsApp / Email question-formatting toggle.
-- One-click Copy Markdown.
-- Clean white Print / PDF output using `@media print`.
-- Exports available from the project workspace.
+- **Website checklist:** 6 checks
+- **Web App checklist:** 7 checks
+- **Automation checklist:** 7 checks
+- WhatsApp / Email question-formatting toggle
+- One-click **Copy Markdown**
+- Clean white **Print / PDF** output using `@media print`
+- Exports available from the project workspace
 
 ### 8. Accessible Multi-Theme Interface
-
 Four themes, each with persistent Light and Dark modes:
-
 - Midnight Violet
 - Executive Blue
 - Emerald Professional
 - Warm Minimal
 
-The theme system includes contrast checks across all eight theme/mode combinations, keyboard-accessible controls, and status indicators that do not rely on colour alone.
+The theme system includes contrast checks across all eight theme/mode combinations (`>= 4.5:1`), keyboard-accessible controls, modal focus traps, and status indicators that do not rely on color alone.
 
 ---
 
@@ -159,48 +137,24 @@ BriefReady separates probabilistic language-model extraction from deterministic 
                  + Exports
 ```
 
-### 1. Frontend — Vercel
-
-- Next.js App Router
-- React and TypeScript
-- Tailwind CSS
-- Browser-local draft storage
-- No server-side database for client drafts
-
-### 2. Backend — Railway
-
-- Python and FastAPI
-- Pydantic request and response validation
-- Prompt isolation using `<untrusted_client_request>` and `<untrusted_prior_claims>`
-- 6,000-character request cap
-- Per-IP and global sliding-window rate limits
-- Proxy-header trust controlled through `TRUST_PROXY_HEADERS`
-
-### 3. LLM Inference — Groq
-
-- Strict JSON Schema structured output.
-- Primary model: `openai/gpt-oss-120b`
-- Automatic HTTP 429 fallback: `openai/gpt-oss-20b`
-
-### 4. Deterministic Python Verification
-
-Implemented in `backend/verifier.py`.
-
-**Rule 1 — No Verified Quote**
-
-Any Confirmed claim with a missing or unmatched source quote is downgraded to Missing / To be confirmed.
-
-**Rule 2 — Vague-Only Quote**
-
-A quote containing no concrete information beyond vague terms cannot confirm a requirement. It is downgraded to Unclear. A fallback scanner covers 12 vague terms.
-
-**Rule 3 — Conservative Conflict Handling**
-
-Contradictory requirements are not silently merged or arbitrarily resolved. A conflict remains Unclear until the client explicitly restates the final requirement.
-
-**Rule 4 — Evidence Preservation**
-
-Superseded excerpts are retained separately from active evidence so that changes remain auditable without contaminating the current project brief.
+1. **Frontend — Vercel**
+   - Next.js App Router, React, TypeScript, Tailwind CSS
+   - Browser-local draft storage; no server-side database for client drafts
+2. **Backend — Railway**
+   - Python and FastAPI with Pydantic request and response validation
+   - Prompt isolation using `<untrusted_client_request>` and `<untrusted_prior_claims>`
+   - 6,000-character request cap
+   - Per-IP and global sliding-window rate limits
+   - Proxy-header trust controlled through `TRUST_PROXY_HEADERS`
+3. **LLM Inference — Groq**
+   - Strict JSON Schema structured output
+   - Primary model: `openai/gpt-oss-120b`
+   - Automatic HTTP 429 fallback: `openai/gpt-oss-20b`
+4. **Deterministic Python Verification (`backend/verifier.py`)**
+   - **Rule 1 — No Verified Quote:** Any `Confirmed` claim with a missing or unmatched source quote is downgraded to `Missing / To be confirmed`.
+   - **Rule 2 — Vague-Only Quote:** A quote containing no concrete information beyond vague terms cannot confirm a requirement and is downgraded to `Unclear` (fallback scanner covers 12 vague terms).
+   - **Rule 3 — Conservative Conflict Handling:** Contradictory requirements are not silently merged or arbitrarily resolved; a conflict remains `Unclear` until the client explicitly restates the final requirement.
+   - **Rule 4 — Evidence Preservation:** Superseded excerpts are retained separately from active evidence so changes remain auditable without contaminating the current brief.
 
 > **Important:** A verified quote proves that the exact words exist in the source. It does not independently prove the client's intended business meaning. Human review remains essential.
 
@@ -208,11 +162,7 @@ Superseded excerpts are retained separately from active evidence so that changes
 
 ## Live Evaluation — Frozen 10-Case Benchmark
 
-The benchmark was executed live on 31 December 2026 using `openai/gpt-oss-120b`, with `cached=False`.
-
-The evaluation suite contains seven messy client requests and three clean controls. Cases were frozen at commit `139c887`.
-
-Full details are available in `EVALUATION.md` and the in-app **Benchmarks** modal.
+Executed live on **31 December 2026** using `openai/gpt-oss-120b` with `cached=False`. The suite contains 7 messy client requests and 3 clean controls, frozen at commit `139c887`. Full details are in `EVALUATION.md` and the in-app **Benchmarks** modal.
 
 | Metric | Raw Count | Result |
 | --- | --- | --- |
@@ -224,7 +174,7 @@ Full details are available in `EVALUATION.md` and the in-app **Benchmarks** moda
 | Control over-flag rate | 2 / 20 | **10.0%** |
 | Average latency per request | 10 runs | **1,694 ms** |
 
-**Benchmark caveat:** These measurements were taken before subsequent verifier, conflict-resolution, and frontend improvements. They should not be interpreted as a fresh evaluation of the final code revision.
+*Benchmark caveat: These measurements were taken before subsequent verifier, conflict-resolution, and frontend improvements. They should not be interpreted as a fresh evaluation of the final code revision.*
 
 ---
 
@@ -236,31 +186,30 @@ The final merged `main` branch passed the following regression checks:
 | --- | --- | --- |
 | Backend `pytest` | **68 / 68 passed** | Verifier rules, conflict resolution, API bounds, rate limits |
 | Frontend unit tests | **15 / 15 passed** | Formatting, prior claims, storage, and theme tests |
-| Frontend ESLint | **PASS** | 0 errors, 0 warnings |
-| Next.js production build | **PASS** | 0 build errors |
-| Playwright E2E | **11 / 11 passed** | 0 console errors, 0 page errors |
+| Frontend ESLint | **PASS** | `0` errors, `0` warnings |
+| Next.js production build | **PASS** | `0` build errors |
+| Playwright E2E | **11 / 11 passed** | `0` console errors, `0` page errors |
 
-### Testing and Iteration Log
+---
+
+## Testing and Iteration Log
 
 | Tester | Scenario Tested | Feedback Spotted | Fix Shipped |
 | --- | --- | --- | --- |
-| **Vaishnavi (team)** | Salon Booking preset, Brief & Checklist tab, Print/PDF export | Checked whether gaps stayed separate from confirmed facts in exports | Verified "To be confirmed" markers, checklist coverage, and clean white Print/PDF |
-| **Aritra (team)** | Formatted Markdown client replies and Verifier Audit gate | Caught 0/6 quote-match failure on formatted replies; tested fabricated-claim rejection | Fixed formatted-reply quote matching (`f78cca9`); verified "Test the gate" downgrades deterministically |
+| **Vaishnavi (team)** | Salon Booking preset, Brief & Checklist tab, Print/PDF export | Checked whether gaps stayed separate from confirmed facts in exports | Verified `"To be confirmed"` markers, checklist coverage, and clean white Print/PDF |
+| **Aritra (team)** | Formatted Markdown client replies and Verifier Audit gate | Caught `0/6` quote-match failure on formatted replies; tested fabricated-claim rejection | Fixed formatted-reply quote matching (`f78cca9`); verified `"Test the gate"` downgrades deterministically |
 
 ---
 
 ## Security & Privacy
 
-- Groq API credentials remain server-side and are not intended to be exposed in the browser.
-- Client text is processed without server-side database persistence.
-- Drafts are stored locally in the user's browser.
-- Pydantic validates incoming structured requests.
+- Groq API credentials remain server-side and are never exposed in the browser.
+- Client text is processed without server-side database persistence; drafts are stored locally in the browser.
+- Pydantic validates incoming structured requests; validation errors avoid echoing raw client input.
 - Prompt-injection isolation separates untrusted client content from system instructions.
-- Rate limiting protects API endpoints.
-- Extracted claims are checked against source documents before being treated as verified.
-- Request validation errors avoid returning raw client input.
+- Rate limiting protects API endpoints, and extracted claims are verified against source text before being treated as confirmed.
 
-**Privacy boundary:** Client text is transmitted to Groq for inference. Do not paste credentials, confidential client information, or sensitive personal data into the application.
+> **Privacy boundary:** Client text is transmitted to Groq for inference. Do not paste credentials, confidential client information, or sensitive personal data into the application.
 
 ---
 
@@ -269,7 +218,7 @@ The final merged `main` branch passed the following regression checks:
 | Decision | Reason |
 | --- | --- |
 | LLM for extraction | Handles unstructured client language and varied phrasing |
-| Deterministic verifier | Prevents unsupported claims from remaining Confirmed |
+| Deterministic verifier | Prevents unsupported claims from remaining `Confirmed` |
 | Exact source spans | Makes findings traceable and auditable |
 | Three-state classification | Keeps uncertainty visible instead of hiding it |
 | Conservative conflict resolution | Avoids guessing what a client intended to replace |
@@ -281,25 +230,23 @@ The final merged `main` branch passed the following regression checks:
 
 ## Known Limitations
 
-- Conflict resolution requires an explicit final restatement. Unconventional phrasings may conservatively remain Unclear and require human confirmation.
-- A restatement such as *"we only need X"* is treated as the complete requirement, so check the Changed history.
-- Partial replacement of a multi-item requirement may remain Unclear rather than guessing which item should be removed.
+- Conflict resolution requires an explicit final restatement; unconventional phrasings may conservatively remain `Unclear` and require human confirmation.
+- A restatement such as *"we only need X"* is treated as the complete requirement—review the **Changed** history.
+- Partial replacement of a multi-item requirement may remain `Unclear` rather than guessing which item to remove.
 - Exact quote matching establishes textual evidence, not necessarily the client's intended business meaning.
 - Benchmark measurements predate later improvements and do not represent a fresh final-revision evaluation.
-- The application is designed as a requirements review workspace, not a replacement for human approval or a complete project-management platform.
+- BriefReady is designed as a requirements review workspace, not a replacement for human approval or a full project-management platform.
 
 ---
 
 ## Local Development
 
 ### Prerequisites
-
 - Python
 - Node.js and npm
 - A Groq API key
 
 ### Backend
-
 ```bash
 cd backend
 pip install -r requirements.txt
@@ -311,13 +258,11 @@ uvicorn main:app --reload --port 8000
 ```
 
 ### Frontend
-
 ```bash
 cd frontend
 npm install
 
-# Configure NEXT_PUBLIC_API_URL=http://localhost:8000
-# in .env.local
+# Configure NEXT_PUBLIC_API_URL=http://localhost:8000 in .env.local
 
 npm run dev
 ```
@@ -346,12 +291,10 @@ The frontend connects to the backend through `NEXT_PUBLIC_API_URL`. Keep API cre
 ## Team Codexa — Contributions & Disclosures
 
 ### Team Members
-
 - **Aritra Das:** Backend, verification engine, integration, evaluation, and deployment.
 - **Vaishnavi Sriram:** Frontend UI, pitch deck (PPT/PDF), and Round 1 proposal.
 
 ### Technology & AI Disclosures
-
 - Uses Groq API with `openai/gpt-oss-120b` and `openai/gpt-oss-20b` fallback.
 - Built using an open-source technology stack including Next.js, React, TypeScript, Tailwind CSS, FastAPI, and Pydantic.
 - AI coding assistance was used during development.
@@ -360,10 +303,7 @@ The frontend connects to the backend through `NEXT_PUBLIC_API_URL`. Keep API cre
 
 ---
 
-## Repository
-
-**GitHub:** [Aritradas159/BriefReady](https://github.com/Aritradas159/BriefReady)
-
-**Live application:** [Try BriefReady](https://briefready-codexa.vercel.app/)
+**Repository:** [Aritradas159/BriefReady](https://github.com/Aritradas159/BriefReady)  
+**Live application:** [Try BriefReady](https://briefready-codexa.vercel.app/)  
 
 *Built by Team Codexa for MeetAndHack 2026–27.*
