@@ -107,6 +107,14 @@ export const MAX_DOC_CHARS = 6000;
 export const MAX_REPLIES = 5;
 export const GATE_TEST_KEY = "__gate_test__";
 
+// Mirrors backend/app/schemas.py limits for untrusted prior claims on /api/re-review.
+export const MAX_PRIOR_CLAIMS = 60;
+export const MAX_PRIOR_KEY_CHARS = 64;
+export const MAX_PRIOR_LABEL_CHARS = 120;
+export const MAX_PRIOR_VALUE_CHARS = 12000;
+export const MAX_PRIOR_EXCERPT_CHARS = 6000;
+export const MAX_PRIOR_EXCERPTS = 60;
+
 export const PROJECT_TYPES: { value: ProjectType; label: string }[] = [
   { value: "website", label: "Website" },
   { value: "web_app", label: "Web App" },

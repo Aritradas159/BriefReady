@@ -81,24 +81,35 @@ class Audit(StrictModel):
     entries: list[AuditEntry]
 
 
+# Limits for untrusted prior claims sent back on re-review. Accumulated evidence from up to 5 replies
+# (6 documents, each <= 6000 chars) must round-trip without truncation or a validation error, so an
+# excerpt may be as long as a whole document and a key may carry many excerpts.
+MAX_PRIOR_CLAIMS = 60
+MAX_PRIOR_VALUE_CHARS = 12000
+MAX_PRIOR_EXCERPT_CHARS = 6000
+MAX_PRIOR_EXCERPTS = 60
+
+
 class PriorClaim(StrictModel):
     key: str = Field(..., max_length=64)
     category: Category
     label: str = Field(..., max_length=120)
-    value: str | None = Field(..., max_length=500)
+    value: str | None = Field(..., max_length=MAX_PRIOR_VALUE_CHARS)
     status: ClaimStatus
-    source_quote: str | None = Field(..., max_length=600)
+    source_quote: str | None = Field(..., max_length=MAX_PRIOR_EXCERPT_CHARS)
     doc: int | None
-    additional_quotes: list[str] = Field(default_factory=list, max_length=20)
-    additional_docs: list[int] = Field(default_factory=list, max_length=20)
+    additional_quotes: list[str] = Field(default_factory=list, max_length=MAX_PRIOR_EXCERPTS)
+    additional_docs: list[int] = Field(default_factory=list, max_length=MAX_PRIOR_EXCERPTS)
 
     @model_validator(mode="after")
     def _validate_additional_evidence(self) -> "PriorClaim":
         if len(self.additional_quotes) != len(self.additional_docs):
             raise ValueError("additional_quotes and additional_docs must have the same length.")
         for q in self.additional_quotes:
-            if len(q) > 600:
-                raise ValueError("Each additional_quote must be at most 600 characters.")
+            if len(q) > MAX_PRIOR_EXCERPT_CHARS:
+                raise ValueError(
+                    f"Each additional_quote must be at most {MAX_PRIOR_EXCERPT_CHARS} characters."
+                )
         return self
 
 
@@ -127,7 +138,7 @@ class AnalyzeResponse(StrictModel):
 class ReReviewRequest(StrictModel):
     documents: list[str] = Field(..., min_length=2, max_length=6)
     project_type: ProjectType
-    previous: list[PriorClaim] = Field(..., max_length=30)
+    previous: list[PriorClaim] = Field(..., max_length=MAX_PRIOR_CLAIMS)
 
 
 class ReReviewResponse(StrictModel):

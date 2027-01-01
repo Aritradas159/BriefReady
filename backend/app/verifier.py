@@ -1,4 +1,5 @@
 from dataclasses import dataclass
+from typing import Literal
 import re
 
 from app.checklists import get_checklist, get_checklist_map
@@ -429,7 +430,7 @@ def _reconcile_questions(
     for finding in findings:
         if finding.status not in ("Unclear", "Missing"):
             continue
-        if finding.value and finding.value.startswith("Conflict requires review:"):
+        if finding.value and finding.value.startswith(CONFLICT_PREFIX):
             # Replace any non-conflict question for this key with an explicit conflict review prompt.
             kept_questions = [q for q in kept_questions if q.key != finding.key]
             kept_questions.append(
@@ -437,7 +438,7 @@ def _reconcile_questions(
                     key=finding.key,
                     text=(
                         f"Conflicting requirements detected for {finding.label}: "
-                        f"{finding.value.removeprefix('Conflict requires review:').strip()}. "
+                        f"{finding.value.removeprefix(CONFLICT_PREFIX).strip()}. "
                         "Which requirement should apply?"
                     ),
                     priority="High",
@@ -505,6 +506,9 @@ def _merge_verified_findings(current: Finding, incoming: Finding) -> Finding:
     merged_value = current.value
     if incoming.value and incoming.value.strip():
         if not merged_value or not merged_value.strip():
+            merged_value = incoming.value
+        elif _norm_value(merged_value) in _norm_value(incoming.value):
+            # Incoming value already restates (and extends) the current one: avoid duplicating text.
             merged_value = incoming.value
         elif _norm_value(incoming.value) not in _norm_value(merged_value):
             merged_value = f"{merged_value}; {incoming.value}"
@@ -672,15 +676,17 @@ _REPLACEMENT_CUE_RE = re.compile(
     re.IGNORECASE,
 )
 
-# Multi-faceted constraint keys where independent requirements (e.g. visual design + 2s load time)
-# should be preserved additively unless explicitly replaced or contradictory.
-_COMPOSITE_ADDITIVE_KEYS: frozenset[str] = frozenset(
+# Scalar checklist keys: a newer verified value REPLACES the old one (shown as Changed, old -> new).
+# Every other key (features, constraints, ownership/responsibilities, unknown keys) is APPEND-ONLY.
+_SCALAR_KEYS: frozenset[str] = frozenset(
     {
-        "design_constraints",
-        "integrations",
-        "systems_and_constraints",
+        "primary_deliverable",
+        "budget",
+        "launch_date",
     }
 )
+
+CONFLICT_PREFIX = "Conflict requires review:"
 
 _NEGATION_TARGET_RE = re.compile(
     r"\b(?:no|without|never|disallow(?:ed|ing)?|prohibit(?:ed|ing)?|exclude(?:d|ing)?)\s+"
@@ -730,8 +736,18 @@ _POLAR_OPPOSITES: tuple[tuple[str, str], ...] = (
 )
 
 
-def _is_additive_finding(baseline: Finding) -> bool:
-    return baseline.category == "feature" or baseline.key in _COMPOSITE_ADDITIVE_KEYS
+def _is_scalar_key(key: str) -> bool:
+    return key in _SCALAR_KEYS
+
+
+def _is_conflict_flagged(finding: Finding) -> bool:
+    return bool(finding.value) and finding.value.startswith(CONFLICT_PREFIX)
+
+
+def _append_prior_evidence(new: Finding, baseline: Finding) -> Finding:
+    """Keep `new` as the primary finding but retain every earlier verified excerpt as additional evidence."""
+    merged = _merge_verified_findings(new, baseline)
+    return merged.model_copy(update={"value": new.value})
 
 
 def _is_explicit_replacement(finding: Finding) -> bool:
@@ -821,7 +837,7 @@ def _flag_conflict_finding(baseline: Finding, incoming: Finding) -> Finding:
         key=merged.key,
         category=merged.category,
         label=merged.label,
-        value=f"Conflict requires review: {before_summary} vs. {after_summary}",
+        value=f"{CONFLICT_PREFIX} {before_summary} vs. {after_summary}",
         status="Unclear",
         source_quote=merged.source_quote,
         span=merged.span,
@@ -892,14 +908,22 @@ def reverify_previous_claims(
             key_order.append(verified.key)
             return
         current = findings_by_key[verified.key]
-        if _STATUS_RANK[verified.status] > _STATUS_RANK[current.status]:
+        if verified.span is None or verified.status == "Missing":
+            return
+        if current.span is None or current.status == "Missing":
             findings_by_key[verified.key] = verified
-        elif (
-            verified.status == current.status
-            and verified.status in ("Confirmed", "Unclear")
-            and verified.span is not None
-        ):
+        elif _STATUS_RANK[verified.status] > _STATUS_RANK[current.status]:
+            findings_by_key[verified.key] = (
+                verified
+                if _is_scalar_key(verified.key)
+                else _append_prior_evidence(verified, current)
+            )
+        elif verified.status == current.status:
             findings_by_key[verified.key] = _merge_verified_findings(current, verified)
+        elif not _is_scalar_key(verified.key):
+            # Retain earlier verified Unclear excerpts (e.g. a vague quote from doc 0) on an
+            # append-only key that was later resolved to Confirmed.
+            findings_by_key[verified.key] = _append_prior_evidence(current, verified)
 
     for prior in previous:
         if prior.key == GATE_TEST_KEY:
@@ -950,7 +974,7 @@ def verify_re_review(
     ]
     audit = _build_audit(new_results)
 
-    new_by_key, new_key_order, new_vague_downgraded = _dedupe_findings(new_results)
+    new_by_key, new_key_order, _ = _dedupe_findings(new_results)
     changes: list[Change] = []
 
     for key in new_key_order:
@@ -969,84 +993,60 @@ def verify_re_review(
         before_status: ClaimStatus = baseline.status if baseline is not None else "Missing"
         before_value: str | None = baseline.value if baseline is not None else None
 
-        if before_status in ("Missing", "Unclear") and new_finding.status == "Confirmed":
-            merged_by_key[key] = new_finding
-            changes.append(
-                Change(
-                    key=key,
-                    before_status=before_status,
-                    before_value=before_value,
-                    after_status="Confirmed",
-                    after_value=new_finding.value,
-                    kind="resolved",
-                )
-            )
-        elif before_status == "Confirmed" and new_finding.status == "Confirmed":
-            if _norm_value(before_value) != _norm_value(new_finding.value):
-                # 1. Explicit replacement cues always replace the earlier requirement.
-                # 2. For additive keys (features + composite constraints):
-                #    - Genuine contradictions are flagged as Unclear for human review (never merged as Confirmed).
-                #    - Compatible additions preserve prior values & excerpts and append new ones.
-                # 3. Scalar keys (budget, launch_date, deliverable, owner) replace on revision.
-                if baseline is not None and _is_additive_finding(baseline):
-                    if _is_explicit_replacement(new_finding):
-                        updated = new_finding
-                    elif _detect_requirement_conflict(baseline, new_finding):
-                        updated = _flag_conflict_finding(baseline, new_finding)
-                    else:
-                        updated = _merge_verified_findings(baseline, new_finding)
-                else:
+        # A vague (Unclear) new claim never overwrites verified Confirmed information.
+        if before_status == "Confirmed" and new_finding.status == "Unclear":
+            continue
+
+        updated: Finding | None = None
+        kind: Literal["resolved", "changed"] = "changed"
+
+        if baseline is None or before_status == "Missing":
+            # Nothing verified exists yet for this key: take the new finding.
+            updated = new_finding
+            kind = "resolved" if new_finding.status == "Confirmed" else "changed"
+        elif _is_scalar_key(key):
+            # Scalar keys: a newer verified value replaces the old one (Changed, old -> new).
+            if new_finding.status == "Confirmed":
+                if before_status == "Unclear":
+                    updated, kind = new_finding, "resolved"
+                elif _norm_value(before_value) != _norm_value(new_finding.value):
                     updated = new_finding
-                merged_by_key[key] = updated
-                changes.append(
-                    Change(
-                        key=key,
-                        before_status="Confirmed",
-                        before_value=before_value,
-                        after_status=updated.status,
-                        after_value=updated.value,
-                        kind="changed",
-                    )
-                )
-        elif before_status == "Missing" and new_finding.status == "Unclear":
-            merged_by_key[key] = new_finding
-            changes.append(
-                Change(
-                    key=key,
-                    before_status="Missing",
-                    before_value=None,
-                    after_status="Unclear",
-                    after_value=new_finding.value,
-                    kind="changed",
-                )
+            elif _norm_value(before_value) != _norm_value(new_finding.value):
+                updated = new_finding  # Unclear replacing Unclear
+        else:
+            # Every other key is append-only: earlier verified excerpts are never deleted.
+            if _is_conflict_flagged(baseline):
+                updated = _merge_verified_findings(baseline, new_finding)
+            elif before_status == "Unclear" and new_finding.status == "Confirmed":
+                updated, kind = _append_prior_evidence(new_finding, baseline), "resolved"
+            elif before_status == "Unclear":
+                if _norm_value(before_value) != _norm_value(new_finding.value):
+                    updated = _merge_verified_findings(baseline, new_finding)
+            elif _norm_value(before_value) != _norm_value(new_finding.value):
+                # Confirmed + Confirmed with a different value. An explicit replacement or a
+                # contradiction cannot be resolved by guessing which part to delete: flag it.
+                if _is_explicit_replacement(new_finding) or _detect_requirement_conflict(
+                    baseline, new_finding
+                ):
+                    updated = _flag_conflict_finding(baseline, new_finding)
+                else:
+                    updated = _merge_verified_findings(baseline, new_finding)
+            if updated is not None and updated == baseline:
+                updated = None
+
+        if updated is None:
+            continue
+        merged_by_key[key] = updated
+        changes.append(
+            Change(
+                key=key,
+                before_status=before_status,
+                before_value=before_value,
+                after_status=updated.status,
+                after_value=updated.value,
+                kind=kind,
             )
-        elif before_status == "Unclear" and new_finding.status == "Unclear":
-            if _norm_value(before_value) != _norm_value(new_finding.value):
-                merged_by_key[key] = new_finding
-                changes.append(
-                    Change(
-                        key=key,
-                        before_status="Unclear",
-                        before_value=before_value,
-                        after_status="Unclear",
-                        after_value=new_finding.value,
-                        kind="changed",
-                    )
-                )
-        elif before_status == "Confirmed" and new_finding.status == "Unclear":
-            # Do not let a vague-only downgrade overwrite a concrete Confirmed baseline.
-            if not new_vague_downgraded.get(key, False):
-                merged_by_key[key] = new_finding
-                changes.append(
-                    Change(
-                        key=key,
-                        before_status="Confirmed",
-                        before_value=before_value,
-                        after_status="Unclear",
-                        after_value=new_finding.value,
-                        kind="changed",
-                    )
-                )
+        )
 
     findings = _order_and_fill_checklist(merged_by_key, key_order, project_type)
     findings.extend(

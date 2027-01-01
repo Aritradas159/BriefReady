@@ -25,11 +25,11 @@ import SourceView from "./SourceView";
 import TopBar from "./TopBar";
 import {
   analyze,
+  ApiError,
   ERROR_COPY,
   pingHealth,
   reReview,
   toClientError,
-  type ApiError,
 } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import {
@@ -43,64 +43,17 @@ import {
   type ResultState,
 } from "@/lib/format";
 import { PRESETS } from "@/lib/presets";
+import { toPriorClaims } from "@/lib/prior";
 import { clearState, loadState, saveState } from "@/lib/storage";
 import {
   MAX_DOC_CHARS,
   MAX_REPLIES,
   type Audit,
-  type Finding,
-  type PriorClaim,
   type ProjectType,
 } from "@/lib/types";
 
 type RightTab = "findings" | "brief" | "questions";
 type ServerState = "checking" | "waking" | "ready" | "offline";
-
-const PRIOR_STATUS_PRIORITY: Record<Finding["status"], number> = {
-  Confirmed: 0,
-  Unclear: 1,
-  Missing: 2,
-};
-
-function toPriorClaims(findings: Finding[]): PriorClaim[] {
-  // Deterministic priority: always retain Confirmed then Unclear findings ahead of Missing
-  // (Missing checklist keys are re-populated automatically by the backend), and pack
-  // additional verified excerpts onto each key's PriorClaim instead of duplicating rows.
-  const ordered = [...findings].sort(
-    (a, b) => PRIOR_STATUS_PRIORITY[a.status] - PRIOR_STATUS_PRIORITY[b.status],
-  );
-  const out: PriorClaim[] = [];
-  for (const f of ordered) {
-    if (out.length >= 30) break;
-    const extraQuotes: string[] = [];
-    const extraDocs: number[] = [];
-    if (f.additional_quotes && f.additional_quotes.length > 0) {
-      f.additional_quotes.forEach((quote, idx) => {
-        if (extraQuotes.length >= 20) return;
-        const extraSpan = f.additional_spans?.[idx];
-        const doc = extraSpan ? extraSpan.doc : f.span ? f.span.doc : null;
-        if (doc !== null) {
-          extraQuotes.push(quote);
-          extraDocs.push(doc);
-        }
-      });
-    }
-    const prior: PriorClaim = {
-      key: f.key,
-      category: f.category,
-      label: f.label,
-      value: f.value,
-      status: f.status,
-      source_quote: f.source_quote,
-      doc: f.span ? f.span.doc : null,
-      ...(extraQuotes.length > 0
-        ? { additional_quotes: extraQuotes, additional_docs: extraDocs }
-        : {}),
-    };
-    out.push(prior);
-  }
-  return out;
-}
 
 export default function BriefReadyApp() {
   const [projectType, setProjectType] = useState<ProjectType>("website");
@@ -257,11 +210,24 @@ export default function BriefReadyApp() {
     setGateError(null);
     const nextDocs = [...result.documents, replyDraft];
     const newDocIndex = nextDocs.length - 1;
+    const prior = toPriorClaims(result.findings);
+    if (prior.unsendable.length > 0) {
+      // Never send a truncated history: stop and tell the user instead of losing verified evidence.
+      setError(
+        new ApiError(
+          "invalid_request",
+          `Earlier evidence is too large to send for: ${prior.unsendable.join(", ")}.`,
+          null,
+        ),
+      );
+      setBusy(false);
+      return;
+    }
     try {
       const res = await reReview({
         documents: nextDocs,
         project_type: result.projectType,
-        previous: toPriorClaims(result.findings),
+        previous: prior.claims,
       });
       setServerState("ready");
       const taggedChanges: ChangeRecord[] = res.changes.map((c) => ({

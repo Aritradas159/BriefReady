@@ -658,7 +658,7 @@ def test_span_validator_error_code_and_prior_claim_bounds() -> None:
             key="budget",
             category="constraint",
             label="Budget",
-            value="v" * 501,
+            value="v" * 12001,
             status="Confirmed",
             source_quote="budget",
             doc=0,
@@ -670,9 +670,19 @@ def test_span_validator_error_code_and_prior_claim_bounds() -> None:
             label="Budget",
             value="ok",
             status="Confirmed",
-            source_quote="q" * 601,
+            source_quote="q" * 6001,
             doc=0,
         )
+    # Limits are generous enough for accumulated evidence, but still bounded.
+    PriorClaim(
+        key="budget",
+        category="constraint",
+        label="Budget",
+        value="v" * 12000,
+        status="Confirmed",
+        source_quote="q" * 6000,
+        doc=0,
+    )
 
     too_many = [
         PriorClaim(
@@ -684,7 +694,7 @@ def test_span_validator_error_code_and_prior_claim_bounds() -> None:
             source_quote=None,
             doc=None,
         )
-        for i in range(31)
+        for i in range(61)
     ]
     with pytest.raises(ValidationError):
         ReReviewRequest(documents=["doc0", "doc1"], project_type="website", previous=too_many)
@@ -1448,7 +1458,8 @@ def test_re_review_explicit_replacement_vs_additive_feature_update() -> None:
     assert changes_by_key["core_features"].kind == "changed"
     assert audit.quotes_matched == 2
 
-    # 3. Explicit replacement on features ("Instead of...") replaces old features cleanly.
+    # 3. Explicit replacement inside an append-only key is NOT guessed: both excerpts are kept,
+    #    the finding becomes Unclear and a High-priority question is raised.
     doc2 = "Instead of appointments and reminders, build only a static portfolio gallery."
     prev2 = [
         PriorClaim(
@@ -1476,14 +1487,21 @@ def test_re_review_explicit_replacement_vs_additive_feature_update() -> None:
         ],
         questions=[],
     )
-    findings2, _qs2, _audit2, changes2 = verify_re_review(
+    findings2, qs2, _audit2, changes2 = verify_re_review(
         [doc0, doc1, doc2], "website", prev2, replace_llm
     )
     cf2 = next(f for f in findings2 if f.key == "core_features")
-    assert cf2.value == "Static portfolio gallery only"
-    assert cf2.span is not None and cf2.span.doc == 2
-    assert cf2.additional_quotes == []
-    assert any(c.key == "core_features" and c.kind == "changed" for c in changes2)
+    assert cf2.status == "Unclear"
+    assert (cf2.value or "").startswith("Conflict requires review:")
+    assert cf2.span is not None and cf2.span.doc == 0
+    assert len(cf2.additional_quotes) == 3  # 2 earlier excerpts + the replacing excerpt
+    assert [sp.doc for sp in cf2.additional_spans] == [0, 1, 2]
+    all_docs = [doc0, doc1, doc2]
+    for q, sp in zip(cf2.additional_quotes, cf2.additional_spans):
+        assert _utf16_slice(all_docs[sp.doc], sp.start, sp.end) == q
+    cq = next(q for q in qs2 if q.key == "core_features")
+    assert cq.priority == "High"
+    assert any(c.key == "core_features" and c.after_status == "Unclear" for c in changes2)
 
 
 def test_re_review_reply2_preserves_features_with_cancel_and_independent_performance_constraint() -> None:
@@ -1582,7 +1600,7 @@ def test_re_review_reply2_preserves_features_with_cancel_and_independent_perform
     assert changes_by_key["design_constraints"].after_status == "Confirmed"
 
 
-def test_re_review_explicit_replacement_phrases_replace_prior_requirement() -> None:
+def test_re_review_explicit_replacement_in_append_key_is_flagged_not_guessed() -> None:
     doc0 = "We want online payments and WordPress CMS."
     doc1 = "Replace WordPress CMS with a custom Next.js frontend. We no longer need online payments."
 
@@ -1629,20 +1647,30 @@ def test_re_review_explicit_replacement_phrases_replace_prior_requirement() -> N
         questions=[],
     )
 
-    findings, _questions, _audit, changes = verify_re_review(
+    findings, questions, _audit, changes = verify_re_review(
         [doc0, doc1], "website", previous, llm_output
     )
     by_key = {f.key: f for f in findings}
+    q_by_key = {q.key: q for q in questions}
 
-    assert by_key["core_features"].status == "Confirmed"
-    assert by_key["core_features"].value == "No online payments"
-    assert by_key["core_features"].span is not None and by_key["core_features"].span.doc == 1
-    assert by_key["core_features"].additional_quotes == []
-
-    assert by_key["design_constraints"].status == "Confirmed"
-    assert by_key["design_constraints"].value == "Custom Next.js frontend"
-    assert by_key["design_constraints"].span is not None and by_key["design_constraints"].span.doc == 1
-    assert by_key["design_constraints"].additional_quotes == []
+    # Explicit replacement inside an append-only key: never guess which part to delete.
+    for key, earlier, later in (
+        ("core_features", "online payments", "We no longer need online payments."),
+        (
+            "design_constraints",
+            "WordPress CMS",
+            "Replace WordPress CMS with a custom Next.js frontend.",
+        ),
+    ):
+        f = by_key[key]
+        assert f.status == "Unclear"
+        assert (f.value or "").startswith("Conflict requires review:")
+        assert f.source_quote == earlier
+        assert f.span is not None and f.span.doc == 0
+        assert f.additional_quotes == [later]
+        assert [s.doc for s in f.additional_spans] == [1]
+        assert _utf16_slice(doc1, f.additional_spans[0].start, f.additional_spans[0].end) == later
+        assert q_by_key[key].priority == "High"
     assert {c.key for c in changes} == {"core_features", "design_constraints"}
 
 

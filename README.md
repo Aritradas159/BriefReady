@@ -41,6 +41,7 @@ BriefReady separates **LLM extraction** from **pure-Python verification**. No cl
 - **Vague-term scanning (`_scan_uncovered_vague_terms`):** Deterministically scans the client text for 12 whole-word vague terms (`modern`, `simple`, `ASAP`, `fast`, `quickly`, `quick`, `clean`, `tight`, `user-friendly`, `soon`, `affordable`, `scalable`). Any `Confirmed` quote containing only vague/filler words is downgraded to `Unclear`, and any vague term missed by the model is surfaced as an `Unclear` finding automatically.
 - **Built-in "Test the gate" (`gate_test=true`):** Injects one synthetic ungrounded `Confirmed` claim before verification and displays its rejection inside the Verifier Audit drawer (never in `findings`).
 - **Honest limitation:** A matched quote proves the exact words exist in the client's message and prevents fabricated facts, while the human reviewer still verifies semantic meaning and intent.
+- **Known limitation:** when a reply replaces part of a multi-item requirement, BriefReady keeps both excerpts, marks it Unclear and asks for confirmation rather than guessing what to delete.
 
 ---
 
