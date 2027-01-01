@@ -4,27 +4,32 @@ import type { ClaimStatus } from "@/lib/types";
 
 const STYLES: Record<ClaimStatus, { className: string; Icon: typeof CircleCheck }> = {
   Confirmed: {
-    className: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    className: "border-status-success-border bg-status-success-bg text-status-success",
     Icon: CircleCheck,
   },
   Unclear: {
-    className: "border-amber-200 bg-amber-50 text-amber-800",
+    className: "border-status-warning-border bg-status-warning-bg text-status-warning",
     Icon: CircleAlert,
   },
   Missing: {
-    className: "border-rose-200 bg-rose-50 text-rose-700",
+    className: "border-status-error-border bg-status-error-bg text-status-error",
     Icon: CircleSlash,
   },
 };
 
 export default function StatusBadge({
   status,
+  isConflict = false,
   className,
 }: {
   status: ClaimStatus;
+  isConflict?: boolean;
   className?: string;
 }) {
-  const { className: tone, Icon } = STYLES[status];
+  const { className: baseTone, Icon } = STYLES[status];
+  const tone = isConflict
+    ? "border-status-error-border bg-status-error-bg text-status-error"
+    : baseTone;
   return (
     <span
       className={cn(

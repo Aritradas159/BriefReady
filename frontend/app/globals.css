@@ -1,24 +1,258 @@
 @import "tailwindcss";
 
-@theme {
-  --color-canvas: #fafafa;
-  --color-surface: #ffffff;
-  --color-inset: #f4f4f5;
-  --color-line: #e4e4e7;
-  --color-ink: #09090b;
-  --color-ink-2: #52525b;
-  --color-ink-3: #71717a;
-  --color-accent: #4f46e5;
-  --color-accent-hover: #4338ca;
+/*
+ * Theme palettes (page, surface, border, text, muted, accent, on-accent, tint)
+ * Switched via data-theme and data-mode on <html>.
+ */
+
+:root,
+:root[data-theme="midnight-violet"][data-mode="light"],
+:root[data-theme="midnight-violet"]:not([data-mode="dark"]) {
+  color-scheme: light;
+  --theme-page: #faf9ff;
+  --theme-surface: #ffffff;
+  --theme-border: #e6e1f5;
+  --theme-text: #1e1b33;
+  --theme-muted: #625d7a;
+  --theme-accent: #6d28d9;
+  --theme-on-accent: #ffffff;
+  --theme-tint: #ede9fe;
+  --theme-inset: #f4f2fc;
+  --theme-accent-hover: #5b21b6;
+  --theme-scrim: rgba(16, 14, 26, 0.28);
+}
+
+:root[data-theme="midnight-violet"][data-mode="dark"] {
+  color-scheme: dark;
+  --theme-page: #100e1a;
+  --theme-surface: #1a1729;
+  --theme-border: #302b47;
+  --theme-text: #f2f0fa;
+  --theme-muted: #a9a3c2;
+  --theme-accent: #a78bfa;
+  --theme-on-accent: #16102b;
+  --theme-tint: #2e2550;
+  --theme-inset: #221e36;
+  --theme-accent-hover: #c4b5fd;
+  --theme-scrim: rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme="executive-blue"][data-mode="light"],
+:root[data-theme="executive-blue"]:not([data-mode="dark"]) {
+  color-scheme: light;
+  --theme-page: #f8fafc;
+  --theme-surface: #ffffff;
+  --theme-border: #e2e8f0;
+  --theme-text: #0b1f3a;
+  --theme-muted: #52627a;
+  --theme-accent: #1d4ed8;
+  --theme-on-accent: #ffffff;
+  --theme-tint: #dbeafe;
+  --theme-inset: #f1f5f9;
+  --theme-accent-hover: #1e40af;
+  --theme-scrim: rgba(11, 18, 32, 0.28);
+}
+
+:root[data-theme="executive-blue"][data-mode="dark"] {
+  color-scheme: dark;
+  --theme-page: #0b1220;
+  --theme-surface: #131d30;
+  --theme-border: #26344f;
+  --theme-text: #eef4ff;
+  --theme-muted: #9badc9;
+  --theme-accent: #60a5fa;
+  --theme-on-accent: #07172e;
+  --theme-tint: #1b3158;
+  --theme-inset: #19263e;
+  --theme-accent-hover: #93c5fd;
+  --theme-scrim: rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme="emerald-professional"][data-mode="light"],
+:root[data-theme="emerald-professional"]:not([data-mode="dark"]) {
+  color-scheme: light;
+  --theme-page: #f6faf8;
+  --theme-surface: #ffffff;
+  --theme-border: #dce8e2;
+  --theme-text: #10281f;
+  --theme-muted: #52685f;
+  --theme-accent: #047857;
+  --theme-on-accent: #ffffff;
+  --theme-tint: #d1fae5;
+  --theme-inset: #edf5f1;
+  --theme-accent-hover: #065f46;
+  --theme-scrim: rgba(10, 20, 16, 0.28);
+}
+
+:root[data-theme="emerald-professional"][data-mode="dark"] {
+  color-scheme: dark;
+  --theme-page: #0a1410;
+  --theme-surface: #12201a;
+  --theme-border: #243a30;
+  --theme-text: #ecf8f2;
+  --theme-muted: #9bb5a9;
+  --theme-accent: #34d399;
+  --theme-on-accent: #052117;
+  --theme-tint: #143a2c;
+  --theme-inset: #172a22;
+  --theme-accent-hover: #6ee7b7;
+  --theme-scrim: rgba(0, 0, 0, 0.58);
+}
+
+:root[data-theme="warm-minimal"][data-mode="light"],
+:root[data-theme="warm-minimal"]:not([data-mode="dark"]) {
+  color-scheme: light;
+  --theme-page: #fbf7f0;
+  --theme-surface: #fffdf9;
+  --theme-border: #eadfd0;
+  --theme-text: #2b2826;
+  --theme-muted: #6e625a;
+  --theme-accent: #a8482b;
+  --theme-on-accent: #ffffff;
+  --theme-tint: #f6e3d7;
+  --theme-inset: #f4ece1;
+  --theme-accent-hover: #8f3b21;
+  --theme-scrim: rgba(23, 19, 16, 0.28);
+}
+
+:root[data-theme="warm-minimal"][data-mode="dark"] {
+  color-scheme: dark;
+  --theme-page: #171310;
+  --theme-surface: #221c18;
+  --theme-border: #3a302a;
+  --theme-text: #f7f0e8;
+  --theme-muted: #bdaea2;
+  --theme-accent: #e8916f;
+  --theme-on-accent: #2a1108;
+  --theme-tint: #43291e;
+  --theme-inset: #2c241f;
+  --theme-accent-hover: #f2ae92;
+  --theme-scrim: rgba(0, 0, 0, 0.58);
+}
+
+/* Status colours (identical across all themes) */
+:root,
+:root[data-mode="light"] {
+  --status-error: #b91c1c;
+  --status-error-bg: #fef2f2;
+  --status-error-border: #fecaca;
+  --status-warning: #92400e;
+  --status-warning-bg: #fffbeb;
+  --status-warning-border: #fde68a;
+  --status-success: #166534;
+  --status-success-bg: #f0fdf4;
+  --status-success-border: #bbf7d0;
+  --status-info: #1e40af;
+  --status-info-bg: #eff6ff;
+  --status-info-border: #bfdbfe;
+
+  --mark-success-bg: #f0fdf4;
+  --mark-success-overlap: #dcfce7;
+  --mark-success-active: #bbf7d0;
+  --mark-success-deco: #166534;
+
+  --mark-warning-bg: #fffbeb;
+  --mark-warning-overlap: #fef3c7;
+  --mark-warning-active: #fde68a;
+  --mark-warning-deco: #92400e;
+
+  --mark-error-bg: #fef2f2;
+  --mark-error-overlap: #fee2e2;
+  --mark-error-active: #fecaca;
+  --mark-error-deco: #b91c1c;
+}
+
+:root[data-mode="dark"] {
+  --status-error: #fca5a5;
+  --status-error-bg: #3b1717;
+  --status-error-border: #7f1d1d;
+  --status-warning: #fcd34d;
+  --status-warning-bg: #36280c;
+  --status-warning-border: #78350f;
+  --status-success: #86efac;
+  --status-success-bg: #12301f;
+  --status-success-border: #166534;
+  --status-info: #93c5fd;
+  --status-info-bg: #152a4a;
+  --status-info-border: #1e3a8a;
+
+  --mark-success-bg: #12301f;
+  --mark-success-overlap: #18442b;
+  --mark-success-active: #205c3a;
+  --mark-success-deco: #86efac;
+
+  --mark-warning-bg: #36280c;
+  --mark-warning-overlap: #4e3911;
+  --mark-warning-active: #694c16;
+  --mark-warning-deco: #fcd34d;
+
+  --mark-error-bg: #3b1717;
+  --mark-error-overlap: #541f1f;
+  --mark-error-active: #702626;
+  --mark-error-deco: #fca5a5;
+}
+
+/* Keep Confirmed highlights visually distinct from Emerald Professional's mint tint */
+:root[data-theme="emerald-professional"][data-mode="light"],
+:root[data-theme="emerald-professional"]:not([data-mode="dark"]) {
+  --mark-success-bg: #dcfce7;
+  --mark-success-overlap: #bbf7d0;
+  --mark-success-active: #86efac;
+  --mark-success-deco: #15803d;
+}
+
+:root[data-theme="emerald-professional"][data-mode="dark"] {
+  --mark-success-bg: #14432a;
+  --mark-success-overlap: #1b5938;
+  --mark-success-active: #237046;
+  --mark-success-deco: #4ade80;
 }
 
 @theme inline {
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, SFMono-Regular, monospace;
-}
 
-:root {
-  color-scheme: light;
+  --color-canvas: var(--theme-page);
+  --color-surface: var(--theme-surface);
+  --color-inset: var(--theme-inset);
+  --color-tint: var(--theme-tint);
+  --color-line: var(--theme-border);
+  --color-ink: var(--theme-text);
+  --color-ink-2: var(--theme-muted);
+  --color-ink-3: var(--theme-muted);
+  --color-accent: var(--theme-accent);
+  --color-on-accent: var(--theme-on-accent);
+  --color-accent-hover: var(--theme-accent-hover);
+  --color-scrim: var(--theme-scrim);
+
+  --color-status-error: var(--status-error);
+  --color-status-error-bg: var(--status-error-bg);
+  --color-status-error-border: var(--status-error-border);
+  --color-status-warning: var(--status-warning);
+  --color-status-warning-bg: var(--status-warning-bg);
+  --color-status-warning-border: var(--status-warning-border);
+  --color-status-success: var(--status-success);
+  --color-status-success-bg: var(--status-success-bg);
+  --color-status-success-border: var(--status-success-border);
+  --color-status-info: var(--status-info);
+  --color-status-info-bg: var(--status-info-bg);
+  --color-status-info-border: var(--status-info-border);
+
+  /* Semantic highlight utilities backed by status CSS variables */
+  --color-emerald-mark: var(--mark-success-bg);
+  --color-emerald-mark-overlap: var(--mark-success-overlap);
+  --color-emerald-mark-active: var(--mark-success-active);
+  --color-emerald-mark-deco: var(--mark-success-deco);
+
+  --color-amber-mark: var(--mark-warning-bg);
+  --color-amber-mark-overlap: var(--mark-warning-overlap);
+  --color-amber-mark-active: var(--mark-warning-active);
+  --color-amber-mark-deco: var(--mark-warning-deco);
+
+  --color-rose-mark: var(--mark-error-bg);
+  --color-rose-mark-overlap: var(--mark-error-overlap);
+  --color-rose-mark-active: var(--mark-error-active);
+  --color-rose-mark-deco: var(--mark-error-deco);
 }
 
 html,
@@ -36,7 +270,10 @@ body {
     margin: 16mm;
   }
   html,
-  body {
-    background: #ffffff;
+  body,
+  #print-brief {
+    color-scheme: light !important;
+    background: #ffffff !important;
+    color: #111827 !important;
   }
 }

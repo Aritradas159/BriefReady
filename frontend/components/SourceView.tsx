@@ -6,6 +6,10 @@ import { docLabel } from "@/lib/format";
 import { buildSegments, type Mark } from "@/lib/spans";
 import type { ClaimStatus, Finding } from "@/lib/types";
 
+function isConflictFinding(f: Finding): boolean {
+  return Boolean(f.value && f.value.startsWith("Conflict requires review:"));
+}
+
 export default function SourceView({
   documents,
   findings,
@@ -18,6 +22,7 @@ export default function SourceView({
   onSelectMark: (keys: string[]) => void;
 }) {
   const statusByKey = new Map<string, ClaimStatus>(findings.map((f) => [f.key, f.status]));
+  const conflictKeys = new Set<string>(findings.filter(isConflictFinding).map((f) => f.key));
   const labelByKey = new Map<string, string>(findings.map((f) => [f.key, f.label]));
 
   return (
@@ -50,8 +55,9 @@ export default function SourceView({
                 if (seg.keys.length === 0) {
                   return <span key={seg.start}>{seg.text}</span>;
                 }
+                const hasConflict = seg.keys.some((k) => conflictKeys.has(k));
                 const statuses = seg.keys.map((k) => statusByKey.get(k));
-                const amber = statuses.includes("Unclear");
+                const amber = !hasConflict && statuses.includes("Unclear");
                 const overlap = seg.keys.length > 1;
                 const active = activeKey !== null && seg.keys.includes(activeKey);
                 const labels = seg.keys.map((k) => labelByKey.get(k) ?? k).join(", ");
@@ -73,16 +79,24 @@ export default function SourceView({
                     onClick={() => onSelectMark(seg.keys)}
                     onKeyDown={onKeyDown}
                     className={cn(
-                      "cursor-pointer rounded-[3px] py-0.5 text-ink underline decoration-2 underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-ink",
-                      amber
+                      "cursor-pointer rounded-[3px] py-0.5 text-ink underline decoration-2 underline-offset-4 outline-none focus-visible:ring-2 focus-visible:ring-accent",
+                      hasConflict
                         ? overlap
-                          ? "bg-amber-100 decoration-amber-500"
-                          : "bg-amber-50 decoration-amber-400"
-                        : overlap
-                          ? "bg-emerald-100 decoration-emerald-600"
-                          : "bg-emerald-50 decoration-emerald-500",
-                      active && (amber ? "bg-amber-200" : "bg-emerald-200"),
-                      active && "ring-1 ring-ink/40",
+                          ? "bg-rose-mark-overlap decoration-rose-mark-deco"
+                          : "bg-rose-mark decoration-rose-mark-deco"
+                        : amber
+                          ? overlap
+                            ? "bg-amber-mark-overlap decoration-amber-mark-deco"
+                            : "bg-amber-mark decoration-amber-mark-deco"
+                          : overlap
+                            ? "bg-emerald-mark-overlap decoration-emerald-mark-deco"
+                            : "bg-emerald-mark decoration-emerald-mark-deco",
+                      active &&
+                        (hasConflict
+                          ? "bg-rose-mark-active ring-2 ring-status-error"
+                          : amber
+                            ? "bg-amber-mark-active ring-2 ring-status-warning"
+                            : "bg-emerald-mark-active ring-2 ring-status-success"),
                     )}
                   >
                     {seg.text}
@@ -95,11 +109,11 @@ export default function SourceView({
       })}
       <div className="flex flex-wrap items-center gap-3 text-xs text-ink-3">
         <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-3 w-4 rounded-[3px] border-b-2 border-emerald-500 bg-emerald-50" />
+          <span className="inline-block h-3 w-4 rounded-[3px] border-b-2 border-emerald-mark-deco bg-emerald-mark" />
           Confirmed quote
         </span>
         <span className="inline-flex items-center gap-1.5">
-          <span className="inline-block h-3 w-4 rounded-[3px] border-b-2 border-amber-400 bg-amber-50" />
+          <span className="inline-block h-3 w-4 rounded-[3px] border-b-2 border-amber-mark-deco bg-amber-mark" />
           Unclear quote
         </span>
         <span>Darker shade = overlapping quotes. Click or press Enter to link.</span>

@@ -57,9 +57,9 @@ export default function BriefTab({
           </span>
         </div>
         <div className="mt-2 flex h-1.5 overflow-hidden rounded-full bg-surface" aria-hidden>
-          <div className="bg-emerald-500" style={{ width: `${(counts.Confirmed / Math.max(total, 1)) * 100}%` }} />
-          <div className="bg-amber-400" style={{ width: `${(counts.Unclear / Math.max(total, 1)) * 100}%` }} />
-          <div className="bg-rose-400" style={{ width: `${(counts.Missing / Math.max(total, 1)) * 100}%` }} />
+          <div className="bg-status-success" style={{ width: `${(counts.Confirmed / Math.max(total, 1)) * 100}%` }} />
+          <div className="bg-status-warning" style={{ width: `${(counts.Unclear / Math.max(total, 1)) * 100}%` }} />
+          <div className="bg-status-error" style={{ width: `${(counts.Missing / Math.max(total, 1)) * 100}%` }} />
         </div>
         <p className="mt-2 text-xs text-ink-3">
           Only verified items are stated as facts. Your edits are labelled and never change a status.
@@ -80,6 +80,7 @@ export default function BriefTab({
                 const change = changes.get(f.key);
                 const isEditing = editingKey === f.key;
                 const confirmed = f.status === "Confirmed";
+                const isConflict = Boolean(f.value && f.value.startsWith("Conflict requires review:"));
                 return (
                   <li key={f.key} className="p-3">
                     <div className="flex items-start justify-between gap-3">
@@ -92,7 +93,7 @@ export default function BriefTab({
                         )}
                       </div>
                       <div className="flex shrink-0 items-center gap-1.5">
-                        <StatusBadge status={f.status} />
+                        <StatusBadge status={f.status} isConflict={isConflict} />
                         {!isEditing && (
                           <button
                             type="button"
@@ -197,11 +198,21 @@ export default function BriefTab({
                     )}
 
                     {change && (
-                      <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md bg-inset px-2 py-1 text-xs">
-                        <span className="font-medium text-ink">{changeLabel(change)}</span>
-                        <span className="font-mono text-ink-3 line-through">{changeBefore(change)}</span>
+                      <div className="mt-2 flex flex-wrap items-center gap-1.5 rounded-md border border-status-info-border bg-status-info-bg px-2 py-1 text-xs">
+                        <span className="font-medium text-status-info">{changeLabel(change)}</span>
+                        <span className="font-mono text-status-error line-through">{changeBefore(change)}</span>
                         <ArrowRight aria-hidden className="size-3 text-ink-3" />
-                        <span className="font-mono text-ink">{changeAfter(change)}</span>
+                        <span
+                          className={
+                            change.after_status === "Confirmed"
+                              ? "font-mono text-status-success"
+                              : change.after_status === "Unclear"
+                                ? "font-mono text-status-warning"
+                                : "font-mono text-status-error"
+                          }
+                        >
+                          {changeAfter(change)}
+                        </span>
                       </div>
                     )}
                   </li>

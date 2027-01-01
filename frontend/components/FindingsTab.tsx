@@ -63,6 +63,7 @@ export default function FindingsTab({
                   const addedByChecklist =
                     result.lastRun === "analyze" && f.status === "Missing" && !auditedKeys.has(f.key);
                   const hasQuote = f.span !== null;
+                  const isConflict = Boolean(f.value && f.value.startsWith("Conflict requires review:"));
                   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
                     if (!hasQuote || e.target !== e.currentTarget) return;
                     if (e.key === "Enter" || e.key === " ") {
@@ -81,12 +82,18 @@ export default function FindingsTab({
                       onKeyDown={hasQuote ? onKeyDown : undefined}
                       className={cn(
                         "rounded-lg border bg-surface p-3 text-left outline-none transition-colors",
-                        hasQuote && "cursor-pointer focus-visible:ring-2 focus-visible:ring-ink",
+                        hasQuote && "cursor-pointer focus-visible:ring-2 focus-visible:ring-accent",
                         active && hasQuote
-                          ? "border-ink/60 shadow-xs"
-                          : hasQuote
-                            ? "border-line hover:border-zinc-300"
-                            : "border-line",
+                          ? isConflict
+                            ? "border-status-error shadow-xs"
+                            : f.status === "Confirmed"
+                              ? "border-status-success shadow-xs"
+                              : "border-status-warning shadow-xs"
+                          : isConflict
+                            ? "border-status-error-border"
+                            : hasQuote
+                              ? "border-line hover:border-ink-2"
+                              : "border-line",
                       )}
                     >
                       <div className="flex items-start justify-between gap-3">
@@ -106,7 +113,7 @@ export default function FindingsTab({
                             {downgrade && (
                               <span
                                 title={downgrade.reason ?? undefined}
-                                className="inline-flex items-center gap-1 rounded border border-zinc-300 bg-surface px-1.5 py-0.5 text-[11px] font-medium text-ink"
+                                className="inline-flex items-center gap-1 rounded border border-status-warning-border bg-status-warning-bg px-1.5 py-0.5 text-[11px] font-medium text-status-warning"
                               >
                                 <ShieldAlert aria-hidden className="size-3" />
                                 Python Downgraded: {downgrade.raw.status} → {downgrade.final_status}
@@ -120,7 +127,7 @@ export default function FindingsTab({
                             )}
                           </div>
                         </div>
-                        <StatusBadge status={f.status} />
+                        <StatusBadge status={f.status} isConflict={isConflict} />
                       </div>
 
                       {f.value && (
@@ -182,7 +189,7 @@ export default function FindingsTab({
                           {f.vague_terms.map((t) => (
                             <span
                               key={t}
-                              className="rounded border border-amber-200 bg-amber-50 px-1.5 py-0.5 font-mono text-[11px] text-amber-800"
+                              className="rounded border border-status-warning-border bg-status-warning-bg px-1.5 py-0.5 font-mono text-[11px] text-status-warning"
                             >
                               {t}
                             </span>
@@ -196,10 +203,21 @@ export default function FindingsTab({
 
                       {change && (
                         <div className="mt-2 flex flex-wrap items-center gap-1.5 text-xs">
-                          <span className="font-medium text-ink">{changeLabel(change)}</span>
-                          <span className="font-mono text-ink-3 line-through">{changeBefore(change)}</span>
+                          <span className="font-medium text-status-info">{changeLabel(change)}</span>
+                          <span className="font-mono text-status-error line-through">{changeBefore(change)}</span>
                           <ArrowRight aria-hidden className="size-3 text-ink-3" />
-                          <span className="font-mono text-ink">{changeAfter(change)}</span>
+                          <span
+                            className={cn(
+                              "font-mono",
+                              change.after_status === "Confirmed"
+                                ? "text-status-success"
+                                : change.after_status === "Unclear"
+                                  ? "text-status-warning"
+                                  : "text-status-error",
+                            )}
+                          >
+                            {changeAfter(change)}
+                          </span>
                         </div>
                       )}
                     </div>

@@ -46,6 +46,15 @@ import { PRESETS } from "@/lib/presets";
 import { toPriorClaims } from "@/lib/prior";
 import { clearState, loadState, saveState } from "@/lib/storage";
 import {
+  applyThemeToDom,
+  DEFAULT_MODE,
+  DEFAULT_THEME,
+  loadThemePreference,
+  saveThemePreference,
+  type ThemeId,
+  type ThemeMode,
+} from "@/lib/theme";
+import {
   MAX_DOC_CHARS,
   MAX_REPLIES,
   type Audit,
@@ -80,6 +89,8 @@ export default function BriefReadyApp() {
 
   const [serverState, setServerState] = useState<ServerState>("checking");
   const [hydrated, setHydrated] = useState(false);
+  const [theme, setTheme] = useState<ThemeId>(DEFAULT_THEME);
+  const [mode, setMode] = useState<ThemeMode>(DEFAULT_MODE);
 
   const sourcePanelRef = useRef<HTMLDivElement>(null);
   const copiedTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -101,6 +112,10 @@ export default function BriefReadyApp() {
         setQuestionFormat(saved.questionFormat);
         setEditingSource(!saved.result);
       }
+      const savedTheme = loadThemePreference();
+      setTheme(savedTheme.theme);
+      setMode(savedTheme.mode);
+      applyThemeToDom(savedTheme);
       setHydrated(true);
     });
     return () => {
@@ -369,6 +384,21 @@ export default function BriefReadyApp() {
     });
   };
 
+  const handleThemeChange = (nextTheme: ThemeId) => {
+    setTheme(nextTheme);
+    const pref = { theme: nextTheme, mode };
+    applyThemeToDom(pref);
+    saveThemePreference(pref);
+  };
+
+  const handleToggleMode = () => {
+    const nextMode: ThemeMode = mode === "dark" ? "light" : "dark";
+    setMode(nextMode);
+    const pref = { theme, mode: nextMode };
+    applyThemeToDom(pref);
+    saveThemePreference(pref);
+  };
+
   const handleCopyMarkdown = async () => {
     if (!result) return;
     if (await copyText(briefMarkdown(result, edits))) {
@@ -415,12 +445,16 @@ export default function BriefReadyApp() {
           onOpenAudit={() => setAuditOpen(true)}
           onOpenBenchmarks={() => setBenchmarksOpen(true)}
           disabled={busy}
+          theme={theme}
+          mode={mode}
+          onThemeChange={handleThemeChange}
+          onToggleMode={handleToggleMode}
         />
 
         {serverState === "waking" && (
           <div
             role="status"
-            className="border-b border-line bg-inset px-4 py-1.5 text-center text-xs text-ink-2"
+            className="border-b border-status-info-border bg-status-info-bg px-4 py-1.5 text-center text-xs text-status-info"
           >
             <span className="inline-flex items-center gap-1.5">
               <Loader2 aria-hidden className="size-3.5 animate-spin" />
@@ -432,7 +466,7 @@ export default function BriefReadyApp() {
         {serverState === "offline" && (
           <div
             role="status"
-            className="border-b border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs text-amber-800"
+            className="border-b border-status-warning-border bg-status-warning-bg px-4 py-1.5 text-center text-xs text-status-warning"
           >
             Server unreachable — check your connection or try again shortly.
           </div>
@@ -488,9 +522,9 @@ export default function BriefReadyApp() {
                     disabled={busy}
                     onClick={() => handlePreset(idx)}
                     className={cn(
-                      "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-ink disabled:opacity-60",
+                      "rounded-full border px-2.5 py-1 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60",
                       selected
-                        ? "border-ink bg-inset text-ink"
+                        ? "border-accent bg-tint text-ink"
                         : "border-line bg-surface text-ink-2 hover:bg-inset hover:text-ink",
                     )}
                   >
@@ -521,7 +555,7 @@ export default function BriefReadyApp() {
                     <span
                       className={cn(
                         "tabular-nums",
-                        draftOverLimit ? "font-medium text-rose-700" : "text-ink-3",
+                        draftOverLimit ? "font-medium text-status-error" : "text-ink-3",
                       )}
                     >
                       {draft.length}/{MAX_DOC_CHARS}
@@ -534,7 +568,7 @@ export default function BriefReadyApp() {
                     type="button"
                     onClick={handleAnalyze}
                     disabled={busy || !draft.trim()}
-                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
+                    className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-accent px-4 py-2 text-sm font-medium text-on-accent transition-colors hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-2 disabled:hover:bg-line"
                   >
                     {busy ? (
                       <Loader2 aria-hidden className="size-4 animate-spin" />
@@ -560,7 +594,7 @@ export default function BriefReadyApp() {
                 {projectTypeChanged && (
                   <div
                     role="status"
-                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900"
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-status-warning-border bg-status-warning-bg px-3 py-2 text-xs text-status-warning"
                   >
                     <span>
                       Project type changed to {projectTypeLabel(projectType)} — Re-analyze to update
@@ -570,7 +604,7 @@ export default function BriefReadyApp() {
                       type="button"
                       disabled={busy}
                       onClick={() => void runAnalyze(result.documents[0], projectType)}
-                      className="rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-white hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-50"
+                      className="rounded-md bg-accent px-2.5 py-1 text-xs font-medium text-on-accent hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:bg-line disabled:text-ink-2"
                     >
                       {busy ? "Analyzing…" : "Re-analyze"}
                     </button>
@@ -592,7 +626,7 @@ export default function BriefReadyApp() {
                       setError(null);
                     }}
                     disabled={busy}
-                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-inset px-3 py-2 text-xs font-medium text-ink hover:bg-zinc-200/70 focus-visible:outline-2 focus-visible:outline-ink disabled:opacity-60"
+                    className="inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-line bg-inset px-3 py-2 text-xs font-medium text-ink hover:bg-tint focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
                   >
                     <Plus aria-hidden className="size-3.5" />
                     Paste Client Reply ({replyCount}/{MAX_REPLIES})
@@ -614,7 +648,7 @@ export default function BriefReadyApp() {
                       <span
                         className={cn(
                           "tabular-nums",
-                          replyOverLimit ? "font-medium text-rose-700" : "text-ink-3",
+                          replyOverLimit ? "font-medium text-status-error" : "text-ink-3",
                         )}
                       >
                         {replyDraft.length}/{MAX_DOC_CHARS}
@@ -626,14 +660,14 @@ export default function BriefReadyApp() {
                       onChange={(e) => setReplyDraft(e.target.value)}
                       rows={5}
                       placeholder="Paste the client's follow-up message…"
-                      className="w-full resize-y rounded-md border border-line bg-surface p-2.5 text-sm leading-6 text-ink placeholder:text-ink-3 outline-none focus:border-ink/50"
+                      className="w-full resize-y rounded-md border border-line bg-surface p-2.5 text-sm leading-6 text-ink placeholder:text-ink-3 outline-none focus:border-accent"
                     />
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
                         onClick={handleReReview}
                         disabled={busy || !replyDraft.trim()}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50"
+                        className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-md bg-accent px-3 py-1.5 text-xs font-medium text-on-accent hover:bg-accent-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:bg-line disabled:text-ink-2"
                       >
                         {busy && <Loader2 aria-hidden className="size-3.5 animate-spin" />}
                         {busy ? "Re-reviewing…" : "Re-review reply"}
@@ -655,13 +689,13 @@ export default function BriefReadyApp() {
             {error && (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-lg border border-rose-200 bg-rose-50 p-3 text-xs text-rose-800"
+                className="flex items-start gap-2 rounded-lg border border-status-error-border bg-status-error-bg p-3 text-xs text-status-error"
               >
                 <AlertCircle aria-hidden className="mt-0.5 size-4 shrink-0" />
                 <div className="space-y-0.5">
                   <div className="font-medium">{ERROR_COPY[error.code].title}</div>
                   <div>{error.message}</div>
-                  <div className="text-rose-700">{ERROR_COPY[error.code].hint}</div>
+                  <div className="opacity-90">{ERROR_COPY[error.code].hint}</div>
                 </div>
               </div>
             )}
@@ -782,7 +816,7 @@ export default function BriefReadyApp() {
                   className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-inset focus-visible:outline-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {copied === "markdown" ? (
-                    <Check aria-hidden className="size-3.5 text-emerald-700" />
+                    <Check aria-hidden className="size-3.5 text-status-success" />
                   ) : (
                     <Copy aria-hidden className="size-3.5" />
                   )}
@@ -792,7 +826,7 @@ export default function BriefReadyApp() {
                   type="button"
                   onClick={() => window.print()}
                   disabled={!result}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-inset focus-visible:outline-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-inset focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   <Printer aria-hidden className="size-3.5" />
                   Print / PDF
@@ -801,10 +835,10 @@ export default function BriefReadyApp() {
                   type="button"
                   onClick={handleCopyQuestions}
                   disabled={!result || result.questions.length === 0}
-                  className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-inset focus-visible:outline-2 focus-visible:outline-ink disabled:cursor-not-allowed disabled:opacity-50"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-line bg-surface px-3 py-1.5 text-xs font-medium text-ink hover:bg-inset focus-visible:outline-2 focus-visible:outline-accent disabled:cursor-not-allowed disabled:opacity-50"
                 >
                   {copied === "questions" ? (
-                    <Check aria-hidden className="size-3.5 text-emerald-700" />
+                    <Check aria-hidden className="size-3.5 text-status-success" />
                   ) : (
                     <Copy aria-hidden className="size-3.5" />
                   )}

@@ -42,7 +42,7 @@ function EntryRow({ entry }: { entry: AuditEntry }) {
         <span className="text-sm font-medium">{decodeDisplayText(entry.raw.label)}</span>
         <span className="font-mono text-[11px] text-ink-3">{entry.raw.key}</span>
         {gate && (
-          <span className="inline-flex items-center gap-1 rounded bg-ink px-1.5 py-0.5 text-[11px] font-medium text-white">
+          <span className="inline-flex items-center gap-1 rounded bg-ink px-1.5 py-0.5 text-[11px] font-medium text-surface">
             <FlaskConical aria-hidden className="size-3" />
             Injected claim (gate test)
           </span>
@@ -136,7 +136,7 @@ export default function AuditDrawer({
 
   return (
     <div className="fixed inset-0 z-50 print:hidden">
-      <div className="absolute inset-0 bg-black/20" onClick={onClose} aria-hidden />
+      <div className="absolute inset-0 bg-scrim" onClick={onClose} aria-hidden />
       <aside
         ref={dialogRef}
         role="dialog"
@@ -194,7 +194,7 @@ export default function AuditDrawer({
                 type="button"
                 onClick={onRunGate}
                 disabled={gateBusy}
-                className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink disabled:opacity-60"
+                className="inline-flex items-center gap-1.5 rounded-md bg-ink px-3 py-1.5 text-xs font-medium text-surface hover:opacity-90 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
               >
                 {gateBusy ? (
                   <Loader2 aria-hidden className="size-3.5 animate-spin" />
@@ -206,7 +206,7 @@ export default function AuditDrawer({
             </div>
 
             {gateError && (
-              <div role="alert" className="rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800">
+              <div role="alert" className="rounded-md border border-status-error-border bg-status-error-bg px-3 py-2 text-xs text-status-error">
                 <span className="font-medium">{ERROR_COPY[gateError.code].title}.</span> {gateError.message}
               </div>
             )}
@@ -218,8 +218,8 @@ export default function AuditDrawer({
                   className={cn(
                     "rounded-md border px-3 py-2 text-sm font-medium",
                     gatePassed
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                      : "border-rose-200 bg-rose-50 text-rose-800",
+                      ? "border-status-success-border bg-status-success-bg text-status-success"
+                      : "border-status-error-border bg-status-error-bg text-status-error",
                   )}
                 >
                   {gatePassed
